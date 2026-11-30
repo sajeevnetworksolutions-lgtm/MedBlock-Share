@@ -180,7 +180,7 @@ This document details every specific correction made, contrasting the initial cl
   3. Storage chunk metadata was kept exclusively in an in-memory Map, losing cryptographic IVs and authentication tags on server restart.
   4. Endpoints lacked cryptographic authentication and replay protection.
 * **Corrected Architecture & Implementation:**
-  1. **Cryptographic Commitment (`delegationHash`):** `MedBlockRegistry.sol` now stores `string delegationHash` (e.g. `keccak256(rk_{A \to B})`), and `getDoctorConsent` returns only the hash commitment and expiration. Raw re-encryption keys are managed strictly within the private proxy enclave off-chain.
+  1. **Cryptographic Commitment (`delegationHash`):** `MedBlockRegistry.sol` now stores `string delegationHash` (e.g. `keccak256(rk_{A \to B})`), and `getDoctorConsent` returns only the hash commitment and expiration. Raw re-encryption keys are managed strictly within off-chain ordinary in-memory application storage (`delegationKeyStore`, NOT a hardware-backed secure enclave or TEE).
   2. **Fail-Closed Error Handling:** Completely eliminated synthetic clinical fallbacks. Unauthenticated or invalid decryption attempts strictly fail closed with HTTP 422.
   3. **Persistent Metadata:** `server/ipfs_node.js` writes `${cid}.meta.json` alongside `${cid}.dat` to disk and restores all chunk metadata on server startup.
   4. **EIP-191 Wallet Authentication:** Integrated challenge-response signature verification (`/api/auth/nonce`, `/api/auth/login`) with single-use nonces and 2-hour session tokens.

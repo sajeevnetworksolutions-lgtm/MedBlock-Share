@@ -19,7 +19,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
 const { ethers } = require('ethers');
-const { startServer, server } = require('../server/app_server.js');
+const { startServer, server, activeSessions, DEMO_TOKENS } = require('../server/app_server.js');
 const { IPFSNode } = require('../server/ipfs_node.js');
 
 let testPort;
@@ -175,12 +175,121 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     assert.equal(forgedRes.status, 401);
   });
 
+  await t.test('3c. Mandatory Authentication & Authorization Enforcement (Zero-Bypass)', async () => {
+    // 1. Unauthenticated request rejection (Missing Bearer token -> 401)
+    const noAuthUpload = await httpRequest({
+      path: '/api/records/upload',
+      method: 'POST',
+      body: { recordId: 'UNAUTH-1' }
+    });
+    assert.equal(noAuthUpload.status, 401, 'Unauthenticated upload must return 401');
+    assert.ok(noAuthUpload.json.error.includes('Authentication required'));
+
+    const noAuthRecords = await httpRequest({ path: '/api/records' });
+    assert.equal(noAuthRecords.status, 401, 'Unauthenticated records retrieval must return 401');
+
+    const noAuthConsent = await httpRequest({
+      path: '/api/consent/grant',
+      method: 'POST',
+      body: { doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' }
+    });
+    assert.equal(noAuthConsent.status, 401, 'Unauthenticated consent grant must return 401');
+
+    const noAuthRevoke = await httpRequest({
+      path: '/api/consent/revoke',
+      method: 'POST',
+      body: { doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' }
+    });
+    assert.equal(noAuthRevoke.status, 401, 'Unauthenticated consent revoke must return 401');
+
+    const noAuthTransform = await httpRequest({
+      path: '/api/crypto/proxy-transform',
+      method: 'POST',
+      body: { recordId: 'REC-1' }
+    });
+    assert.equal(noAuthTransform.status, 401, 'Unauthenticated proxy transform must return 401');
+
+    const noAuthDecrypt = await httpRequest({
+      path: '/api/crypto/doctor-decrypt',
+      method: 'POST',
+      body: { recordId: 'REC-1' }
+    });
+    assert.equal(noAuthDecrypt.status, 401, 'Unauthenticated doctor decrypt must return 401');
+
+    const noAuthSOS = await httpRequest({
+      path: '/api/sos/trigger',
+      method: 'POST',
+      body: { acuteRisk: 'CARDIAC_ARREST' }
+    });
+    assert.equal(noAuthSOS.status, 401, 'Unauthenticated SOS trigger must return 401');
+
+    // 2. Invalid bearer token rejection (Unknown token -> 401)
+    const invalidTokenRes = await httpRequest({
+      path: '/api/records/upload',
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer invalid-token-xyz-12345' },
+      body: { recordId: 'INVALID-TOKEN-REC' }
+    });
+    assert.equal(invalidTokenRes.status, 401);
+    assert.ok(invalidTokenRes.json.error.includes('invalid or unknown session token'));
+
+    // 3. Expired session token rejection (Expired token -> 401 and token purged)
+    const expiredToken = "test-expired-token-" + Date.now();
+    activeSessions.set(expiredToken, {
+      address: '0x70997970c51812dc3a010c7d01b50e0d17dc79c8',
+      role: 'patient',
+      expiresAt: Date.now() - 10000 // Expired 10 seconds ago
+    });
+    const expiredRes = await httpRequest({
+      path: '/api/records',
+      headers: { 'Authorization': `Bearer ${expiredToken}` }
+    });
+    assert.equal(expiredRes.status, 401);
+    assert.ok(expiredRes.json.error.includes('expired'));
+    assert.ok(!activeSessions.has(expiredToken), 'Expired token must be purged');
+
+    // 4. Mismatched Identity: Patient A attempting to register/upload record for Patient B -> 403 Forbidden
+    const mismatchedUpload = await httpRequest({
+      path: '/api/records/upload',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` }, // Alice
+      body: {
+        recordId: 'SPOOF-REC-01',
+        patient: '0x90F79bf6EB2c4f870365E785982E1f101E93b906', // Eve
+        content: 'Malicious spoofed record'
+      }
+    });
+    assert.equal(mismatchedUpload.status, 403, 'Mismatched patient identity must return 403');
+    assert.ok(mismatchedUpload.json.error.includes('different patient address'));
+
+    // 5. Mismatched Identity: Doctor session attempting to grant patient consent -> 403 Forbidden
+    const doctorConsentSpoof = await httpRequest({
+      path: '/api/consent/grant',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` }, // Bob
+      body: {
+        patient: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', // Claiming Alice
+        doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
+      }
+    });
+    assert.equal(doctorConsentSpoof.status, 403, 'Doctor cannot grant consent on behalf of patient');
+
+    // 6. Public endpoints remain accessible without authentication
+    const healthRes = await httpRequest({ path: '/api/health' });
+    assert.equal(healthRes.status, 200, 'Public /api/health must remain accessible without auth');
+    assert.equal(healthRes.json.executionMode, 'LOCAL_SIMULATION_TESTBED');
+
+    const benchRes = await httpRequest({ path: '/api/benchmark' });
+    assert.equal(benchRes.status, 200, 'Public /api/benchmark must remain accessible without auth');
+  });
+
   let createdRecordId;
   let createdIPFSCID;
   await t.test('4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS)', async () => {
     const res = await httpRequest({
       path: '/api/records/upload',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
       body: {
         recordId: 'EHR-LIVE-TEST-001',
         patient: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
@@ -222,6 +331,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const res = await httpRequest({
       path: '/api/crypto/proxy-transform',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         recordId: createdRecordId,
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
@@ -235,6 +345,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const res = await httpRequest({
       path: '/api/consent/grant',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
       body: {
         patient: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
@@ -243,6 +354,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     assert.equal(res.status, 200);
     assert.equal(res.json.success, true);
     assert.ok(res.json.event);
+    assert.equal(res.json.event.reEncryptionKey, undefined, 'Must NEVER expose raw re-encryption key');
   });
 
   await t.test('7. PRE Proxy Transformation C_A -> C_B & Doctor Decryption', async () => {
@@ -250,6 +362,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const tRes = await httpRequest({
       path: '/api/crypto/proxy-transform',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         recordId: createdRecordId,
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
@@ -257,11 +370,13 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     });
     assert.equal(tRes.status, 200);
     assert.ok(tRes.json.c1Prime);
+    assert.equal(tRes.json.reEncryptionKey, undefined, 'Must NEVER expose raw re-encryption key');
 
     // 2. Decrypt
     const dRes = await httpRequest({
       path: '/api/crypto/doctor-decrypt',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: { recordId: createdRecordId }
     });
     assert.equal(dRes.status, 200);
@@ -273,6 +388,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const rRes = await httpRequest({
       path: '/api/consent/revoke',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
       body: {
         patient: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
@@ -284,6 +400,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const tRes = await httpRequest({
       path: '/api/crypto/proxy-transform',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         recordId: createdRecordId,
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
@@ -298,6 +415,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const dRes = await httpRequest({
       path: '/api/crypto/doctor-decrypt',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: { recordId: createdRecordId }
     });
     assert.equal(dRes.status, 403);
@@ -333,6 +451,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const res = await httpRequest({
       path: '/api/sos/trigger',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
       body: {
         patient: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
@@ -354,6 +473,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const aRes = await httpRequest({
       path: '/api/sos/accept',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         callId: emergencyCallId,
         doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
@@ -366,6 +486,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const sRes = await httpRequest({
       path: '/api/sos/signal',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         callId: emergencyCallId,
         signal: { type: 'offer', sdp: 'v=0\r\no=- 42 2 IN IP4 127.0.0.1...' }
@@ -377,6 +498,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const pRes = await httpRequest({
       path: '/api/sos/precaution',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         callId: emergencyCallId,
         sender: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
@@ -393,6 +515,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     const termRes = await httpRequest({
       path: '/api/sos/terminate',
       method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
       body: {
         callId: emergencyCallId,
         reason: 'PATIENT_STABILIZED_PARAMEDICS_ON_SCENE'

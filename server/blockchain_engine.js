@@ -5,6 +5,7 @@
  */
 
 const crypto = require('crypto');
+const { ethers } = require('ethers');
 const EventEmitter = require('events');
 
 class BlockchainEngine extends EventEmitter {
@@ -17,7 +18,7 @@ class BlockchainEngine extends EventEmitter {
     this.emergencyAlerts = [];
     this.tamperAuditLog = [];
     this.activeEmergencyAccess = new Map(); // patient => EmergencyAccess
-    this.delegationKeyStore = new Map(); // Private off-chain proxy key store (NOT on-chain storage)
+    this.delegationKeyStore = new Map(); // Ordinary in-memory application key store (NOT a hardware-backed secure enclave or TEE; NOT on-chain storage)
     this.blockNumber = 18459201;
 
     this.rpcUrl = options.rpcUrl || process.env.RPC_URL || null;
@@ -109,7 +110,7 @@ class BlockchainEngine extends EventEmitter {
     const timestamp = Math.floor(Date.now() / 1000);
 
     const key = `${caller.toLowerCase()}:${doctor.toLowerCase()}`;
-    const dHash = delegationHash || (reEncryptionKey ? "0x" + crypto.createHash('sha256').update(reEncryptionKey).digest('hex') : "0x" + "0".repeat(64));
+    const dHash = delegationHash || (reEncryptionKey ? ethers.keccak256(ethers.toUtf8Bytes(String(reEncryptionKey))) : "0x" + "0".repeat(64));
 
     const consent = {
       patient: caller,
@@ -122,7 +123,7 @@ class BlockchainEngine extends EventEmitter {
 
     this.consents.set(key, consent);
     if (reEncryptionKey) {
-      // Secure private key delegation stored in proxy key store, NOT published on-chain
+      // In-memory application storage of delegation key (NOT on-chain storage and NOT a hardware-backed enclave/TEE)
       this.delegationKeyStore.set(key, reEncryptionKey);
     }
 
@@ -179,7 +180,7 @@ class BlockchainEngine extends EventEmitter {
   }
 
   /**
-   * Internal proxy enclave method: retrieves confidential re-encryption key ONLY when active on-chain consent is verified.
+   * Internal proxy key store method: retrieves confidential re-encryption key from ordinary in-memory application storage (NOT a hardware-backed enclave/TEE) ONLY when active on-chain consent is verified.
    */
   getProxyDelegationKey(patient, doctor) {
     const consent = this.getDoctorConsent(patient, doctor);

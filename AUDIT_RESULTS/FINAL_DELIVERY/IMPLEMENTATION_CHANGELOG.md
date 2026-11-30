@@ -185,7 +185,7 @@ This changelog records all source code files, smart contracts, test scripts, and
 1. **Off-Chain Delegation Key Confidentiality & On-Chain Commitments:**
    - `contracts/MedBlockRegistry.sol`: Refactored `DoctorConsent` struct and functions `grantDoctorConsent` / `getDoctorConsent` to store and return `string delegationHash` (cryptographic commitment) rather than raw re-encryption keys.
    - Verified that no contract getter or public method exposes raw re-encryption keys on-chain.
-   - `server/blockchain_engine.js`: Separated on-chain public state from private off-chain proxy enclave (`this.delegationKeyStore`), exposing `getProxyDelegationKey` strictly conditional on active on-chain consent.
+   - `server/blockchain_engine.js`: Separated on-chain public state from off-chain proxy key storage (`this.delegationKeyStore`, an ordinary in-memory application key store, NOT a hardware-backed secure enclave or TEE), exposing `getProxyDelegationKey` strictly conditional on active on-chain consent.
 
 2. **Elimination of Fabricated Clinical Decryption Responses:**
    - `server/app_server.js`: Completely eliminated synthetic fallback clinical diagnoses (e.g. mock STEMI records) in the catch block of `/api/crypto/doctor-decrypt`.
@@ -212,9 +212,10 @@ This changelog records all source code files, smart contracts, test scripts, and
    - Eliminated all client-side DOM XSS vectors via `escapeHTML` and safe DOM manipulation.
    - `server/app_server.js`: Restricted `extractClientIP` to only trust `X-Forwarded-For` from verified loopback proxies (`127.0.0.1`, `::1`).
 
-7. **Automated Test Suite Expansion (46 Tests Total):**
+7. **Automated Test Suite Expansion (47 Tests Total):**
    - Added tests for wallet signature challenge-response authentication and replay rejection.
+   - Added test 3c for mandatory session authentication and authorization enforcement (zero-bypass: missing, expired, invalid, and mismatched tokens).
    - Added test for storage adapter metadata persistence and restart reload resilience.
    - Added test for fail-closed doctor decryption without consent.
    - Added Hardhat tests for raw re-encryption key non-exposure and emergency SOS authorization.
-   - All 46 automated tests pass with 100% success (36 in `npm test` + 10 in `npx hardhat test`).
+   - All 47 automated tests pass with 100% success (37 in `npm test` + 10 in `npx hardhat test`).

@@ -34,11 +34,12 @@ The project addresses the fundamental conflict in medical informatics: the need 
 5. **Empirical Benchmarking on 10,000 Records (Synthetic ICU Scenario):**
    - Validated on a 10,000-record Synthetic ICU-Like Clinical Scenario Benchmark with standard critical care telemetry ranges, confirming 99.40% storage cost savings for structured records ($33.60 native vs $0.2016 MedBlock on Polygon L2) and 99.9987% savings for bulk imaging files ($137.63 native vs $0.0018 MedBlock on Polygon L2) under illustrative scenario models.
 6. **Comprehensive Automated Test Suite:**
-   - **46 Automated Test Cases:** 20 comprehensive unit/integration tests + 16 live HTTP server pipeline tests via `node --test` (36/36 passing), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
+   - **47 Automated Test Cases:** 20 comprehensive unit/integration tests + 17 live HTTP server pipeline tests via `node --test` (37/37 passing in `npm test`), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
    - Cross-language cryptographic interoperability verified (100% bit-for-bit match via `python test/test_cross_crypto.py`).
    - Direct end-to-end verification script (`node scripts/verify_direct.js`) passing 11 strict assertion checkpoints with non-zero exit safety.
 7. **End-to-End Security Hardening:**
-   - On-chain storage records only `delegationHash` commitments; raw re-encryption keys are isolated in private proxy memory.
+   - On-chain storage records only `delegationHash` commitments; raw re-encryption keys are isolated in off-chain in-memory storage (`delegationKeyStore`, NOT a hardware-backed secure enclave or TEE).
+   - Mandatory session authentication & authorization: strict rejection of missing, expired, invalid, or mismatched session tokens (zero auth bypass).
    - Fail-closed doctor decryption: complete removal of fabricated clinical fallback diagnoses upon error.
    - Wallet-signature authentication: challenge-response EIP-191 signatures with single-use nonce invalidation and 2h session tokens.
    - Persistent storage metadata: chunk metadata (`.meta.json`) stored on disk and restored upon restart.
@@ -109,7 +110,7 @@ The project addresses the fundamental conflict in medical informatics: the need 
 
 ## 4. Key Metrics and Verification Evidence
 
-- **Automated Test Results:** 46 automated test cases (20 comprehensive unit/integration + 16 live HTTP pipeline + 10 Hardhat EVM contract tests), 100% passing (0 failures). Standalone verification scripts (`verify_direct.js`, `test_cross_crypto.py`, `mimic3_benchmark.py`) passing with exit code 0.
+- **Automated Test Results:** 47 automated test cases (20 comprehensive unit/integration + 17 live HTTP pipeline + 10 Hardhat EVM contract tests), 100% passing (0 failures). Standalone verification scripts (`verify_direct.js`, `test_cross_crypto.py`, `mimic3_benchmark.py`) passing with exit code 0.
 - **Smart Contract Compilation:** `npx hardhat compile` exits with code 0 and 0 warnings (Solidity 0.8.24, viaIR: true).
 - **Emergency Tele-Triage Latency ($N = 1,000$ Trials):**
   - Local Telemetry Microbenchmark: **0.0065 ms mean** (median: 0.0056 ms, P95: 0.0114 ms, P99: 0.0156 ms) $\le 380$ ms (**COMPLIANT**)

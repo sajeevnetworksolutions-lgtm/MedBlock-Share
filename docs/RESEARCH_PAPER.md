@@ -128,7 +128,7 @@ To share a clinical document $M \in \{0, 1\}^*$:
 When Patient $A$ grants record access to Doctor $B$:
 1. Patient $A$ computes the algebraic ratio of the private keys:
    $$rk_{A \to B} = sk_B \cdot (sk_A)^{-1} \pmod q$$
-2. Patient $A$ securely transmits $rk_{A \to B}$ to the Re-Encryption Proxy over an authenticated, TLS-encrypted channel where it is stored in the off-chain private enclave (`delegationKeyStore`).
+2. Patient $A$ securely transmits $rk_{A \to B}$ to the Re-Encryption Proxy over an authenticated, TLS-encrypted channel where it is stored in off-chain ordinary in-memory application storage (`delegationKeyStore`, NOT a hardware-backed secure enclave or TEE).
 3. On-chain, `MedBlockRegistry.sol` records only the cryptographic commitment $H_{rk} = \text{keccak256}(rk_{A \to B})$ as $delegationHash$, along with authorization expiration. The raw re-encryption key $rk_{A \to B}$ is never written to public Ethereum storage or returned by any contract getter, guaranteeing zero on-chain leakage of delegation material.
 
 ### 4.5 Proxy Re-Encryption Transformation ($\text{ReEnc}$)
@@ -366,7 +366,7 @@ Bulk patient clinical records are encrypted using AES-256-GCM under a randomly g
 We explicitly highlight the fundamental properties of the BBS98 scheme:
 1. **Bidirectionality:** In basic BBS98, a re-encryption key $rk_{A \to B} = sk_B / sk_A \pmod q$ can be inverted by anyone who knows it to yield $rk_{B \to A} = (rk_{A \to B})^{-1} \pmod q = sk_A / sk_B \pmod q$. Thus, delegating access from Alice to Bob algebraically permits delegation from Bob to Alice if the re-encryption key is exposed.
 2. **Proxy-Delegatee Collusion:** If the semi-trusted proxy colludes with Doctor $B$, they can compute Alice's private key via $sk_A = sk_B \cdot (rk_{A \to B})^{-1} \pmod q$.
-3. **Architectural Mitigation & Research Prototype Status:** In MedBlock-Share, re-encryption keys are short-lived, stored within access-controlled HSMs or secure enclaves, and rotated upon access revocation. Algebraic correctness tests confirm correctness but do not constitute a formal reductionist security proof. Future production deployments should incorporate unidirectional pairing-based schemes (e.g., AFGH05) or threshold lattice schemes (e.g., Umbral) to eliminate collusion vulnerabilities.
+3. **Architectural Mitigation & Research Prototype Status:** In the MedBlock-Share research prototype, re-encryption keys are short-lived, stored within off-chain ordinary in-memory application storage (`delegationKeyStore`, NOT a hardware-backed secure enclave or TEE), and rotated or purged upon access revocation (with production environments recommending deployment inside Hardware Security Modules or secure enclaves). Algebraic correctness tests confirm correctness but do not constitute a formal reductionist security proof. Future production deployments should incorporate unidirectional pairing-based schemes (e.g., AFGH05) or threshold lattice schemes (e.g., Umbral) to eliminate collusion vulnerabilities.
 
 ### 9.3 Storage Adapter & Regulatory Compliance (HIPAA / GDPR)
 - **IPFS Storage Adapter Scope:** In the current reference implementation, `server/ipfs_node.js` serves as a local content-addressed storage adapter (IPFS emulation for development). In production deployments, it connects to a dedicated external Kubo IPFS node or Pinata pinning service. Local unpinning purges data locally, but does not guarantee complete deletion across external public IPFS nodes if the data has been cached by external peers.

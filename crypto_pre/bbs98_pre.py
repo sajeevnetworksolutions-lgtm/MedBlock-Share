@@ -56,8 +56,9 @@ class BBS98Engine:
       2. Multi-Hop: Transformed ciphertexts belong to the same ciphertext space as original ones.
       3. Collusion Profile: Proxy + Delegatee B collusion allows recovery of sk_A:
             sk_A = sk_B * (rk_{A->B})^{-1} mod q.
-         In MedBlock-Share, the proxy is hosted in a trusted enclave/hospital node, and doctors
-         are authenticated medical practitioners.
+         In MedBlock-Share, the proxy is hosted in an off-chain application service (in-memory
+         key storage in the reference prototype, NOT a hardware-backed secure enclave or TEE),
+         and doctors are authenticated medical practitioners.
     """
 
     def __init__(self, p: int = P, g: int = G, q: int = Q):

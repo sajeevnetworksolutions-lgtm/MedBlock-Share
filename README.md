@@ -21,7 +21,7 @@ Traditional Electronic Health Record (EHR) architectures store protected health 
 **MedBlock-Share** develops an end-to-end decentralized, patient-centric healthcare framework combining off-chain content-addressed storage (IPFS), client-side AES-256-GCM authenticated encryption, Blaze-Bleumer-Strauss (BBS98) Proxy Re-Encryption, and Ethereum smart contracts (`MedBlockRegistry.sol`, Solidity 0.8.24).
 
 ### Key Architectural Solutions:
-1. **Cryptographically Enforced Key Delegation:** Bulk clinical records are encrypted client-side using random 256-bit symmetric keys under AES-256-GCM. The symmetric key is encapsulated via BBS98 over a cyclic Schnorr prime subgroup ($G_q \subset \mathbb{Z}_p^*$). The semi-trusted proxy transforms ciphertexts ($C_A \to C_B$) using delegated re-encryption keys without learning plaintext records or patient private keys. Crucially, raw re-encryption keys are held exclusively within the off-chain private proxy enclave (`delegationKeyStore`); on-chain, `MedBlockRegistry.sol` stores only the cryptographic commitment `delegationHash = keccak256(rk_{A \to B})`. No contract function exposes raw delegation keys to the public ledger.
+1. **Cryptographically Enforced Key Delegation:** Bulk clinical records are encrypted client-side using random 256-bit symmetric keys under AES-256-GCM. The symmetric key is encapsulated via BBS98 over a cyclic Schnorr prime subgroup ($G_q \subset \mathbb{Z}_p^*$). The semi-trusted proxy transforms ciphertexts ($C_A \to C_B$) using delegated re-encryption keys without learning plaintext records or patient private keys. Crucially, raw re-encryption keys are held exclusively within off-chain ordinary in-memory application storage (`delegationKeyStore`, NOT a hardware-backed secure enclave or TEE); on-chain, `MedBlockRegistry.sol` stores only the cryptographic commitment `delegationHash = keccak256(rk_{A \to B})`. No contract function exposes raw delegation keys to the public ledger.
 2. **Non-Reverting EVM Tamper Defense Guard (`tamperProtectedUpdate`):** Resolves the EVM revert log rollback flaw. Unauthorized mutations are rejected while state variables are preserved, and the transaction completes cleanly with status `0x1`, permanently anchoring `UnauthorizedTamperAttempt` events in the block log receipt. In `test/medblock.test.js`, `tamperProtectedUpdate` is functionally tested for non-reverting execution, event persistence, and record-state preservation; the exact gas bound is verified on `emitTamperAlert` at **30,652 gas** on Hardhat EVM receipt (retrieved and asserted in `test/medblock.test.js`, simulated at **28,825 gas**, strictly below the $\le 42,500$ gas ceiling). An authorized sentinel watchdog channel (`reportTamperAttempt`) captures transactions that fail externally.
 3. **Decoupled 1-Click Emergency Tele-Triage:** When an acute clinical trauma occurs, a 1-click SOS button activates on-chain emergency override (time-bounded via `activeEmergencyAccess` in `MedBlockRegistry.sol`) and dispatches medical telemetry to on-duty physicians. The CPU microbenchmark (measuring JSON serialization, SHA-256 telemetry hashing, and payload preparation) executes with a **local telemetry-processing microbenchmark latency of 0.0065 ms mean** (median: 0.0056 ms, P99: 0.0156 ms), local loopback HTTP latency of **12–18 ms**, and theoretical WAN transit model of **31.37 ms mean**. The separate TeleTriageHub test operates as an in-memory local functional test. WebRTC signaling and clinical guidance chat are verified as a signaling-only prototype; live audiovisual streaming requires browser media device permissions and external STUN/TURN traversal servers. Neutral clinical triage guidance (*"Emergency notification received. Awaiting assessment by an authorized clinician."*) is provided without automated drug prescribing.
 4. **Transparent Ingress Network Forensics:** Ingress IP headers are captured at the JSON-RPC provider / gateway reverse proxy boundary (`X-Forwarded-For` from trusted reverse proxies), resolved via MaxMind GeoIP2, and evaluated for Tor exit node and proxy topology. In-memory forensic attribution is simulated in development/test harnesses and explicitly identifies network routing topology rather than an attacker's real physical identity.
@@ -167,7 +167,7 @@ MedBlock-Share/
 │   └── mimic3_results.json         # Raw persisted benchmark measurements
 ├── test/
 │   ├── comprehensive_suite.test.js # 20 automated unit/integration/crypto/contract tests
-│   ├── e2e_server_pipeline.test.js # 13 live server HTTP pipeline tests
+│   ├── e2e_server_pipeline.test.js # 17 live server HTTP pipeline tests
 │   └── test_cross_crypto.py        # Python <-> Node.js cross-language crypto test
 ├── docs/
 │   ├── RESEARCH_PAPER.md           # Full 12-section research paper manuscript
@@ -206,7 +206,7 @@ npx hardhat compile
 
 ### Step 3: Run the Complete Test Suite
 ```bash
-# 1. Full-Stack Automated Tests (36 tests: 36 passed, 0 failed)
+# 1. Full-Stack Automated Tests (37 tests: 37 passed, 0 failed)
 node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
 # Or simply: npm test
 
@@ -228,7 +228,7 @@ node crypto_pre/bbs98.js
 # 7. Synthetic ICU-Like Scenario Benchmark (10,000 Records)
 python benchmark/mimic3_benchmark.py
 ```
-*(Combined, 46 automated test cases pass with a 100% pass rate across the full stack).*
+*(Combined, 47 automated test cases pass with a 100% pass rate across the full stack).*
 
 ### Step 4: Start the Live Application
 ```bash

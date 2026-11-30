@@ -737,6 +737,14 @@
     let activeTab = 'patient';
     let currentCallId = null;
 
+    const DEMO_PATIENT_TOKEN = "demo-token-patient-alice-90214";
+    const DEMO_DOCTOR_TOKEN = "demo-token-doctor-bob-cardiology-771";
+    function getAuthHeaders(role = 'patient') {
+      return {
+        'Authorization': 'Bearer ' + (role === 'doctor' ? DEMO_DOCTOR_TOKEN : DEMO_PATIENT_TOKEN)
+      };
+    }
+
     // Tab Switching
     function switchTab(tab) {
       activeTab = tab;
@@ -793,7 +801,7 @@
       try {
         const res = await fetch('/api/sos/trigger', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
           body: JSON.stringify({
             clientTimestamp: clientSent,
             vitals: {
@@ -855,7 +863,7 @@
       if (!currentCallId) currentCallId = "CALL-9014";
       const res = await fetch('/api/sos/accept', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('doctor') },
         body: JSON.stringify({ callId: currentCallId })
       });
       const data = await res.json();
@@ -873,7 +881,7 @@
       if (!currentCallId) currentCallId = "CALL-9014";
       await fetch('/api/sos/precaution', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('doctor') },
         body: JSON.stringify({ callId: currentCallId, message })
       });
     }
@@ -907,7 +915,7 @@
 
       await fetch('/api/sos/precaution', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
         body: JSON.stringify({
           callId: currentCallId,
           senderRole: 'patient',
@@ -921,7 +929,7 @@
       const recordId = document.getElementById('doctor-record-select').value;
       const res = await fetch('/api/crypto/doctor-decrypt', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('doctor') },
         body: JSON.stringify({ recordId })
       });
 
@@ -956,7 +964,7 @@
     async function quarantineRecord(recordId) {
       const res = await fetch('/api/tamper/quarantine', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
         body: JSON.stringify({ recordId, reason: "Security violation detected by Forensic Alert Daemon" })
       });
       const data = await res.json();
@@ -1043,7 +1051,9 @@
 
     // Load Patient Records from Server with Sanitized Elements
     async function loadRecords() {
-      const res = await fetch('/api/records');
+      const res = await fetch('/api/records', {
+        headers: { ...getAuthHeaders('patient') }
+      });
       const records = await res.json();
       const tbody = document.getElementById('patient-records-tbody');
       tbody.innerHTML = '';
@@ -1087,7 +1097,7 @@
 
       const res = await fetch('/api/records/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
         body: JSON.stringify({ recordId, recordType, content })
       });
 

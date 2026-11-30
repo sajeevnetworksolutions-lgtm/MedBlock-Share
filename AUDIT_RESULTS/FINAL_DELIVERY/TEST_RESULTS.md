@@ -11,15 +11,15 @@
 
 Every functional component of MedBlock-Share was tested across automated test suites, smart contract compilation checks, and standalone cryptographic/system verification scripts. We clearly distinguish **actual automated test cases** from compilation tasks and standalone benchmark drivers.
 
-### 1.1 Automated Test Cases (46 Total):
+### 1.1 Automated Test Cases (47 Total):
 | Suite # | Automated Test Suite | Test File / Command | Test Cases | Passed | Failed | Exit Code | Execution Duration |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Suite 1** | Full-Stack Master Test Suite | `node --test test/comprehensive_suite.test.js` | 20 | 20 | 0 | `0` | ~160 ms |
-| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 16 | 16 | 0 | `0` | ~210 ms |
+| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 17 | 17 | 0 | `0` | ~300 ms |
 | **Suite 3** | Hardhat In-Process EVM Contract Tests | `npx hardhat test` | 10 | 10 | 0 | `0` | ~1,850 ms |
-| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **46** | **46** | **0** | **0** | **100% Pass** |
+| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **47** | **47** | **0** | **0** | **100% Pass** |
 
-*Note: Suites 1 and 2 comprise the 36-test npm test suite (`npm test`), with Suite 3 providing 10 in-process EVM tests on Hardhat.*
+*Note: Suites 1 and 2 comprise the 37-test npm test suite (`npm test`), with Suite 3 providing 10 in-process EVM tests on Hardhat.*
 
 ### 1.2 Standalone Verification & Benchmark Scripts:
 | Script | Description | Execution Command | Checks / Scope | Exit Code |
@@ -121,27 +121,31 @@ node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
 ✔ MedBlock-Share Full-Stack Master Test Suite (61.5032ms)
 
 ▶ Live Application Server Full End-to-End HTTP Pipeline
-  ✔ 1. Server Initialization & Boot (77.0299ms)
-  ✔ 2. Web Interface Static HTML Delivery (10.4352ms)
-  ✔ 3. Patient and Doctor Registration (5.2144ms)
-  ✔ 4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS) (6.4176ms)
-  ✔ 5. Doctor Access without Consent is Blocked (403) (2.1995ms)
-  ✔ 6. Consent Grant with BBS98 Re-Encryption Key (2.0284ms)
-  ✔ 7. PRE Proxy Transformation C_A -> C_B & Doctor Decryption (13.2057ms)
-  ✔ 8. Consent Revocation Enforced Immediately (5.7135ms)
-  ✔ 9. Tamper Defense: Unauthorized Mutation Neutralized & Alert Emitted (4.9526ms)
-  ✔ 10. 1-Click Patient Emergency SOS Signaling (< 380 ms) (5.6847ms)
-  ✔ 11. Tele-Triage Hub: Doctor Accept, WebRTC Signal Exchange & Precaution Chat (16.0925ms)
-  ✔ 12. Graceful Server Teardown (2.8575ms)
-✔ Live Application Server Full End-to-End HTTP Pipeline (156.826ms)
-ℹ tests 33
+  ✔ 1. Server Initialization & Boot (70.6311ms)
+  ✔ 2. Web Interface Static HTML Delivery (7.9271ms)
+  ✔ 3. Patient and Doctor Registration (6.2538ms)
+  ✔ 3b. Cryptographic Wallet-Signature Authentication & Replay Prevention (103.2315ms)
+  ✔ 3c. Mandatory Authentication & Authorization Enforcement (Zero-Bypass) (15.4509ms)
+  ✔ 4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS) (7.5326ms)
+  ✔ 4b. Storage Adapter Restart Resilience & Metadata Persistence (27.7229ms)
+  ✔ 5. Doctor Access without Consent is Blocked (403) (4.3055ms)
+  ✔ 6. Consent Grant with BBS98 Re-Encryption Key (5.6096ms)
+  ✔ 7. PRE Proxy Transformation C_A -> C_B & Doctor Decryption (13.2195ms)
+  ✔ 8. Consent Revocation Enforced Immediately (6.4562ms)
+  ✔ 8b. Doctor Decryption without Consent is Rejected (Fail-Closed, No Fabricated STEMI) (2.364ms)
+  ✔ 9. Tamper Defense: Unauthorized Mutation Neutralized & Alert Emitted (4.2354ms)
+  ✔ 10. 1-Click Patient Emergency SOS Signaling (< 380 ms) (4.6746ms)
+  ✔ 11. Tele-Triage Hub: Doctor Accept, WebRTC Signal Exchange & Precaution Chat (10.5923ms)
+  ✔ 12. Graceful Server Teardown (2.7243ms)
+✔ Live Application Server Full End-to-End HTTP Pipeline (300.3053ms)
+ℹ tests 37
 ℹ suites 8
-ℹ pass 33
+ℹ pass 37
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 339.9122
+ℹ duration_ms 1228.3645
 ```
 
 ---
@@ -329,10 +333,10 @@ python benchmark/mimic3_benchmark.py
 | :--- | :--- | :--- | :--- |
 | `npx hardhat compile` exited code 1 with `EADDRINUSE` / `Stack too deep` | Missing `dotenv` package, `viaIR: false` in config, and excessive local variables in `tamperProtectedUpdate` | Installed `dotenv`, set `viaIR: true`, refactored `tamperProtectedUpdate` to avoid local storage pointer | Clean compilation with `0` warnings and code `0` |
 | `python benchmark/mimic3_benchmark.py` exited with `InvalidTag` | `doctor_decrypt_record` call omitted `enc["tag_hex"]` in benchmark loop | Added `enc["tag_hex"]` parameter to decrypt call in `mimic3_benchmark.py` | Benchmark runs cleanly with `0` errors and code `0` |
-| `app_server.js` port collisions in testing | Hardcoded `PORT=4000` listened unconditionally on module import | Created `startServer(port, host)` helper allowing ephemeral port `0` for test isolation | 16/16 live server tests pass with `0` failures |
+| `app_server.js` port collisions in testing | Hardcoded `PORT=4000` listened unconditionally on module import | Created `startServer(port, host)` helper allowing ephemeral port `0` for test isolation | 17/17 live server tests pass with `0` failures |
 | Cross-language crypto test compatibility | Node.js Buffer vs Python bytes endianness in DEK | Explicit big-endian padding and subgroup validation | 100% bit-for-bit encryption/decryption match in both directions |
-| Re-encryption key on-chain exposure risk | Contract previously accepted raw re-encryption key parameter | Replaced with `delegationHash` on-chain commitment; raw delegation keys stored only in private proxy enclave | Verified no contract function exposes `reEncryptionKey` |
+| Re-encryption key on-chain exposure risk | Contract previously accepted raw re-encryption key parameter | Replaced with `delegationHash` on-chain commitment; raw delegation keys stored only in off-chain in-memory storage (NOT a hardware enclave/TEE) | Verified no contract function exposes `reEncryptionKey` |
 | Emergency SOS on-chain authorization gap | Doctor lacked on-chain record access upon emergency SOS dispatch | Added `activeEmergencyAccess` in contract & engine; checked in `getRecord` | Verified doctor gains temporary access upon SOS |
 | Decryption error fabricated STEMI diagnosis | Fallback catch block returned mock STEMI patient record | Completely removed synthetic fallback; fails closed with HTTP 422 | Verified fail-closed error handling (HTTP 422) |
 | Storage adapter metadata loss on restart | IPFS node only held chunk metadata in memory | Implemented persistent disk storage of `${cid}.meta.json` and startup reloading | Verified new IPFS instance reloads pinned metadata |
-| Unauthenticated API endpoints | Endpoints accepted unauthenticated requests | Added EIP-191 wallet signature auth (`/api/auth/nonce`, `/api/auth/login`) with single-use nonces | Verified signature validation & replay rejection |
+| Authentication bypass & missing session checks | Session check allowed execution when session was null; identity spoofing | Replaced with mandatory `requireAuthentication`, strict token rejection (401), and caller-address matching (403) | Verified zero bypass in test 3c (17/17 passing) |

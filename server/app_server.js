@@ -149,7 +149,7 @@ function checkRateLimit(ip, limit = 100, windowMs = 60000) {
   return record.count <= limit;
 }
 
-function authenticateCaller(req, parsedUrl) {
+function requireAuthentication(req, parsedUrl) {
   const authHeader = req.headers['authorization'];
   let token = null;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -158,14 +158,33 @@ function authenticateCaller(req, parsedUrl) {
     token = parsedUrl.query.token;
   }
 
-  if (token && activeSessions.has(token)) {
-    const session = activeSessions.get(token);
-    if (session.expiresAt > Date.now()) {
-      return session;
-    }
-    activeSessions.delete(token);
+  if (!token) {
+    return {
+      session: null,
+      statusCode: 401,
+      error: "Authentication required: missing Bearer token in Authorization header or query parameter"
+    };
   }
-  return null;
+
+  if (!activeSessions.has(token)) {
+    return {
+      session: null,
+      statusCode: 401,
+      error: "Authentication failed: invalid or unknown session token"
+    };
+  }
+
+  const session = activeSessions.get(token);
+  if (session.expiresAt <= Date.now()) {
+    activeSessions.delete(token);
+    return {
+      session: null,
+      statusCode: 401,
+      error: "Authentication failed: session token has expired"
+    };
+  }
+
+  return { session, statusCode: 200, error: null };
 }
 
 function sendJSON(res, statusCode, data, req = null) {
@@ -367,10 +386,29 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 404, { error: "Benchmark data not generated yet" }, req);
   }
 
-  // 4. Retrieve Patient Records
+  // 4. Retrieve Patient Records (Protected)
   if (pathname === '/api/records' && method === 'GET') {
-    const patient = parsedUrl.query.patient || blockchain.accounts.patient;
-    const ids = blockchain.getPatientRecordIds(patient);
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+    const requestedPatient = (parsedUrl.query.patient || session.address).toLowerCase();
+
+    // Enforce authorization independently of request-body/query fields
+    if (session.address !== requestedPatient) {
+      const isDoctor = session.role === 'doctor' || session.address === blockchain.accounts.doctor.toLowerCase();
+      const consent = blockchain.getDoctorConsent(requestedPatient, session.address);
+      const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(requestedPatient) : null;
+      const now = Math.floor(Date.now() / 1000);
+      const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === session.address && em.expiry > now;
+
+      if (!isDoctor || (!consent.isAuthorized && !hasEmergency)) {
+        return sendJSON(res, 403, { error: "Forbidden: caller lacks authorization to access patient records" }, req);
+      }
+    }
+
+    const ids = blockchain.getPatientRecordIds(requestedPatient);
     const recordsList = [];
     for (const id of ids) {
       try {
@@ -381,23 +419,30 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, recordsList, req);
   }
 
-  // 5. Upload & Encrypt Medical Record (AES-256-GCM + BBS98)
+  // 5. Upload & Encrypt Medical Record (AES-256-GCM + BBS98) (Protected)
   if (pathname === '/api/records/upload' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { recordId, patient, recordType, content, fileBase64 } = body;
 
-    const callerAddress = (patient || blockchain.accounts.patient).toLowerCase();
-    const session = authenticateCaller(req, parsedUrl);
-    if (session && session.address !== callerAddress) {
-      return sendJSON(res, 403, { error: "Unauthorized: caller address does not match patient identity" }, req);
+    // Enforce patient ownership independently of request-body fields:
+    if (patient && patient.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: cannot register records for a different patient address" }, req);
     }
+    const recordOwner = session.address;
 
     const dataBuffer = fileBase64
       ? Buffer.from(fileBase64, 'base64')
       : Buffer.from(content || "CONFIDENTIAL EHR TELEMETRY RECORD");
 
     // Client-side AES-256-GCM + BBS98 Encryption under Patient PK
-    const pk = aliceKeys.pk;
+    const profile = userProfiles.get(recordOwner) || {};
+    const pk = profile.pk || aliceKeys.pk;
     const encrypted = prePipeline.encryptMedicalRecord(dataBuffer, pk);
 
     // Add Encrypted Chunks to IPFS (with persistent on-disk metadata)
@@ -411,7 +456,7 @@ const server = http.createServer(async (req, res) => {
 
     // Register on-chain metadata
     const event = blockchain.registerRecord({
-      caller: patient || blockchain.accounts.patient,
+      caller: recordOwner,
       recordId: recordId || "EHR-" + Date.now(),
       ipfsCID: ipfsRecord.cid,
       dataHash: "0x" + encrypted.dataHash,
@@ -437,40 +482,63 @@ const server = http.createServer(async (req, res) => {
     }, req);
   }
 
-  // 6. Consent Management: Grant Consent with BBS98 Re-Key
+  // 6. Consent Management: Grant Consent with BBS98 Re-Key (Protected)
   if (pathname === '/api/consent/grant' && method === 'POST') {
-    const body = await parseBody(req);
-    const { patient, doctor, expiry, reEncryptionKey } = body;
-
-    const callerAddress = (patient || blockchain.accounts.patient).toLowerCase();
-    const session = authenticateCaller(req, parsedUrl);
-    if (session && session.address !== callerAddress) {
-      return sendJSON(res, 403, { error: "Unauthorized: only patient can grant doctor consent" }, req);
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
     }
+    const session = auth.session;
 
-    const rk = reEncryptionKey || demoRekey;
+    const body = await parseBody(req);
+    const { patient, doctor, expiry, reEncryptionKey, delegationHash } = body;
+
+    // Enforce patient ownership independently of request-body fields:
+    if (patient && patient.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: only the patient can grant consent for their records" }, req);
+    }
+    const callerAddress = session.address;
     const targetDoctor = doctor || blockchain.accounts.doctor;
+    const rk = reEncryptionKey || demoRekey;
 
     const event = blockchain.grantDoctorConsent({
       caller: callerAddress,
       doctor: targetDoctor,
       expiry: expiry || (Math.floor(Date.now() / 1000) + 86400 * 30),
-      reEncryptionKey: rk
+      reEncryptionKey: rk,
+      delegationHash
     });
 
-    return sendJSON(res, 200, { success: true, event }, req);
+    // Verify raw re-encryption key is NEVER returned in response
+    return sendJSON(res, 200, {
+      success: true,
+      event: {
+        eventName: event.eventName,
+        patient: event.patient,
+        doctor: event.doctor,
+        delegationHash: event.delegationHash,
+        expiry: event.expiry,
+        timestamp: event.timestamp
+      }
+    }, req);
   }
 
-  // 7. Consent Management: Revoke Consent
+  // 7. Consent Management: Revoke Consent (Protected)
   if (pathname === '/api/consent/revoke' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { patient, doctor } = body;
 
-    const callerAddress = (patient || blockchain.accounts.patient).toLowerCase();
-    const session = authenticateCaller(req, parsedUrl);
-    if (session && session.address !== callerAddress) {
-      return sendJSON(res, 403, { error: "Unauthorized: only patient can revoke doctor consent" }, req);
+    // Enforce patient ownership independently of request-body fields:
+    if (patient && patient.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: only the patient can revoke consent for their records" }, req);
     }
+    const callerAddress = session.address;
 
     const event = blockchain.revokeDoctorConsent({
       caller: callerAddress,
@@ -480,35 +548,58 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { success: true, event }, req);
   }
 
-  // 8. Consent Status Query
+  // 8. Consent Status Query (Protected)
   if (pathname === '/api/consent/status' && method === 'GET') {
-    const patient = parsedUrl.query.patient || blockchain.accounts.patient;
-    const doctor = parsedUrl.query.doctor || blockchain.accounts.doctor;
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
+    const patient = (parsedUrl.query.patient || session.address).toLowerCase();
+    const doctor = (parsedUrl.query.doctor || blockchain.accounts.doctor).toLowerCase();
+
+    // Enforce authorization: caller must be a party to this consent agreement
+    if (session.address !== patient && session.address !== doctor) {
+      return sendJSON(res, 403, { error: "Forbidden: caller is not a party to this consent agreement" }, req);
+    }
+
     const status = blockchain.getDoctorConsent(patient, doctor);
     return sendJSON(res, 200, status, req);
   }
 
-  // 9. PRE Proxy Transformation: C_A -> C_B
+  // 9. PRE Proxy Transformation: C_A -> C_B (Protected)
   if (pathname === '/api/crypto/proxy-transform' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { recordId, doctor } = body;
 
     const record = blockchain.records.get(recordId);
     if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
 
-    const targetDoctor = doctor || blockchain.accounts.doctor;
+    const targetDoctor = (doctor || session.address).toLowerCase();
+    if (session.role !== 'doctor' && session.address !== targetDoctor) {
+      return sendJSON(res, 403, { error: "Forbidden: only authorized doctors can execute proxy transformation" }, req);
+    }
+
     const consent = blockchain.getDoctorConsent(record.patient, targetDoctor);
     if (!consent.isAuthorized) {
       return sendJSON(res, 403, { error: "Doctor lacks active patient consent" }, req);
     }
 
-    // Retrieve confidential re-encryption key from proxy key store
+    // Retrieve confidential re-encryption key from in-memory application store
     const rekey = blockchain.getProxyDelegationKey(record.patient, targetDoctor);
     if (!rekey) {
       return sendJSON(res, 403, { error: "Proxy lacks delegation key for transformation" }, req);
     }
 
     const transformed = prePipeline.proxyTransform(record.c1, record.c2, rekey);
+    // Raw re-encryption key is NEVER exposed in the response
     return sendJSON(res, 200, {
       recordId,
       patient: record.patient,
@@ -519,25 +610,32 @@ const server = http.createServer(async (req, res) => {
     }, req);
   }
 
-  // 10. Doctor Decrypt Record
+  // 10. Doctor Decrypt Record (Protected)
   if (pathname === '/api/crypto/doctor-decrypt' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { recordId } = body;
 
     const record = blockchain.records.get(recordId);
     if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
 
-    const consent = blockchain.getDoctorConsent(record.patient, blockchain.accounts.doctor);
+    const doctorAddress = session.address;
+    const consent = blockchain.getDoctorConsent(record.patient, doctorAddress);
     const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(record.patient.toLowerCase()) : null;
     const now = Math.floor(Date.now() / 1000);
-    const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === blockchain.accounts.doctor.toLowerCase() && em.expiry > now;
+    const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === doctorAddress && em.expiry > now;
 
     if (!consent.isAuthorized && !hasEmergency) {
       return sendJSON(res, 403, { error: "Doctor lacks active patient consent or emergency authorization" }, req);
     }
 
-    // Retrieve confidential delegation key from proxy key store
-    const rekey = blockchain.getProxyDelegationKey(record.patient, blockchain.accounts.doctor);
+    // Retrieve confidential delegation key from in-memory application store
+    const rekey = blockchain.getProxyDelegationKey(record.patient, doctorAddress);
     if (!rekey && !hasEmergency) {
       return sendJSON(res, 403, { error: "Proxy lacks delegation key for transformation" }, req);
     }
@@ -578,14 +676,27 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 11. 1-Click Patient Emergency SOS Trigger
+  // 11. 1-Click Patient Emergency SOS Trigger (Protected)
   if (pathname === '/api/sos/trigger' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { patient, doctor, vitals, acuteRisk, clientTimestamp } = body;
 
+    // Enforce patient ownership independently of request-body fields:
+    if (patient && patient.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: cannot trigger SOS on behalf of another patient" }, req);
+    }
+    const sosPatient = session.address;
+    const targetDoctor = doctor || blockchain.accounts.doctor;
+
     const alert = teleTriage.triggerEmergencySOS({
-      patient: patient || blockchain.accounts.patient,
-      doctor: doctor || blockchain.accounts.doctor,
+      patient: sosPatient,
+      doctor: targetDoctor,
       vitals,
       acuteRisk,
       clientTimestamp
@@ -600,49 +711,77 @@ const server = http.createServer(async (req, res) => {
       telemetryData: alert.telemetry
     });
 
-    return sendJSON(res, 200, { success: true, alert });
+    return sendJSON(res, 200, { success: true, alert }, req);
   }
 
-  // 12. Doctor Accepts Call
+  // 12. Doctor Accepts Call (Protected)
   if (pathname === '/api/sos/accept' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { callId, doctor } = body;
-    const accepted = teleTriage.acceptCall(callId, doctor || blockchain.accounts.doctor);
-    return sendJSON(res, 200, { success: true, accepted });
+
+    const doctorAddress = session.address;
+    const accepted = teleTriage.acceptCall(callId, doctorAddress);
+    return sendJSON(res, 200, { success: true, accepted }, req);
   }
 
-  // 13. WebRTC Signal Exchange (SDP Offer/Answer/ICE Candidate)
+  // 13. WebRTC Signal Exchange (SDP Offer/Answer/ICE Candidate) (Protected)
   if (pathname === '/api/sos/signal' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+
     const body = await parseBody(req);
     const { callId, signal } = body;
     teleTriage.handleSignal(callId, signal);
-    return sendJSON(res, 200, { success: true });
+    return sendJSON(res, 200, { success: true }, req);
   }
 
-  // 14. Terminate Tele-Triage Call
+  // 14. Terminate Tele-Triage Call (Protected)
   if (pathname === '/api/sos/terminate' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+
     const body = await parseBody(req);
     const { callId, reason } = body;
     const terminated = teleTriage.terminateCall(callId, reason);
-    return sendJSON(res, 200, { success: true, terminated });
+    return sendJSON(res, 200, { success: true, terminated }, req);
   }
 
-  // 15. Emergency Precaution Guidance Chat
+  // 15. Emergency Precaution Guidance Chat (Protected)
   if (pathname === '/api/sos/precaution' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
     const { callId, sender, senderRole, message, actionType } = body;
     const msg = teleTriage.sendPrecautionMessage(callId, {
-      sender: sender || blockchain.accounts.doctor,
-      senderRole: senderRole || "doctor",
+      sender: session.address,
+      senderRole: senderRole || session.role || "doctor",
       message: message || "Emergency notification received. Awaiting assessment by an authorized clinician.",
       actionType
     });
-    return sendJSON(res, 200, { success: true, msg });
+    return sendJSON(res, 200, { success: true, msg }, req);
   }
 
-  // 16. Active Calls List
+  // 16. Active Calls List (Protected)
   if (pathname === '/api/sos/calls' && method === 'GET') {
-    return sendJSON(res, 200, teleTriage.getActiveCalls());
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    return sendJSON(res, 200, teleTriage.getActiveCalls(), req);
   }
 
   // 17. Tamper Attack Simulation (Examiner Testbed)
@@ -675,14 +814,25 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, result, req);
   }
 
-  // 18. Emergency Record Quarantine
+  // 18. Emergency Record Quarantine (Protected)
   if (pathname === '/api/tamper/quarantine' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
     const body = await parseBody(req);
-    const { caller, recordId, reason } = body;
+    const { recordId, reason } = body;
+
+    const record = blockchain.records.get(recordId);
+    if (record && record.patient.toLowerCase() !== session.address && session.role !== 'doctor' && session.address !== blockchain.accounts.sentinel.toLowerCase()) {
+      return sendJSON(res, 403, { error: "Forbidden: caller lacks authorization to quarantine this record" }, req);
+    }
 
     try {
       const event = blockchain.quarantineRecord({
-        caller: caller || blockchain.accounts.patient,
+        caller: session.address,
         recordId: recordId || "EHR-2026-9041",
         reason: reason || "Quarantine triggered by Forensic Alert Daemon"
       });
@@ -692,8 +842,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 19. Forensic Incidents Log
+  // 19. Forensic Incidents Log (Protected)
   if (pathname === '/api/forensics/incidents' && method === 'GET') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
     return sendJSON(res, 200, daemon.getIncidents(), req);
   }
 
@@ -759,5 +913,8 @@ module.exports = {
   ipfs,
   teleTriage,
   prePipeline,
-  pushRelay
+  pushRelay,
+  activeSessions,
+  activeNonces,
+  DEMO_TOKENS
 };
