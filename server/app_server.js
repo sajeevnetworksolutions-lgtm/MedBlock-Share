@@ -61,11 +61,26 @@ const aliceKeys = prePipeline.bbs98.generateKeypair();
 const bobKeys = prePipeline.bbs98.generateKeypair();
 const demoRekey = prePipeline.bbs98.generateRekey(aliceKeys.sk, bobKeys.sk);
 
-// Initialize demo re-encryption delegation in proxy key store
+// Initialize demo re-encryption delegation in proxy key store (Local Simulation Testbed only)
 blockchain.delegationKeyStore.set(
   `${blockchain.accounts.patient.toLowerCase()}:${blockchain.accounts.doctor.toLowerCase()}`,
   demoRekey
 );
+
+// Pre-seed demo active emergency call for testing / dashboard demo in simulation testbed
+teleTriage.activeCalls.set("CALL-9014", {
+  callId: "CALL-9014",
+  patient: blockchain.accounts.patient,
+  doctor: blockchain.accounts.doctor,
+  connectedDoctor: blockchain.accounts.doctor,
+  status: "CALL_ACCEPTED_AWAITING_MEDIA",
+  connectionState: "negotiating",
+  patientCandidates: [],
+  doctorCandidates: [],
+  sdpOffer: null,
+  sdpAnswer: null,
+  chat: []
+});
 
 // Cryptographic Authentication, Nonce & Session Token State
 const activeNonces = new Map(); // address => { nonce, createdAt }
@@ -499,7 +514,19 @@ const server = http.createServer(async (req, res) => {
     }
     const callerAddress = session.address;
     const targetDoctor = doctor || blockchain.accounts.doctor;
-    const rk = reEncryptionKey || demoRekey;
+    let rk = reEncryptionKey;
+    if (!rk) {
+      const isSimTestbed = blockchain.executionMode === "LOCAL_SIMULATION_TESTBED" && !blockchain.isContractConnected;
+      const isDemoPair = callerAddress === blockchain.accounts.patient.toLowerCase() &&
+                         targetDoctor.toLowerCase() === blockchain.accounts.doctor.toLowerCase();
+      if (isSimTestbed && isDemoPair) {
+        rk = demoRekey;
+      } else {
+        return sendJSON(res, 400, {
+          error: "Missing reEncryptionKey: client-generated PRE re-encryption key is mandatory outside local simulation demo accounts"
+        }, req);
+      }
+    }
 
     const event = blockchain.grantDoctorConsent({
       caller: callerAddress,
@@ -576,16 +603,22 @@ const server = http.createServer(async (req, res) => {
     }
     const session = auth.session;
 
+    if (session.role !== 'doctor') {
+      return sendJSON(res, 403, { error: "Forbidden: only authorized doctors can execute proxy transformation" }, req);
+    }
+
     const body = await parseBody(req);
     const { recordId, doctor } = body;
+
+    // Require the authenticated doctor's address to match the requested target doctor
+    if (doctor && doctor.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: doctor cannot impersonate another doctor address" }, req);
+    }
 
     const record = blockchain.records.get(recordId);
     if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
 
-    const targetDoctor = (doctor || session.address).toLowerCase();
-    if (session.role !== 'doctor' && session.address !== targetDoctor) {
-      return sendJSON(res, 403, { error: "Forbidden: only authorized doctors can execute proxy transformation" }, req);
-    }
+    const targetDoctor = session.address;
 
     const consent = blockchain.getDoctorConsent(record.patient, targetDoctor);
     if (!consent.isAuthorized) {
@@ -721,9 +754,20 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, auth.statusCode, { error: auth.error }, req);
     }
     const session = auth.session;
+    if (session.role !== 'doctor') {
+      return sendJSON(res, 403, { error: "Forbidden: only doctors can accept emergency calls" }, req);
+    }
 
     const body = await parseBody(req);
     const { callId, doctor } = body;
+    if (doctor && doctor.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: doctor cannot impersonate another doctor address" }, req);
+    }
+
+    const call = teleTriage.getCall(callId);
+    if (!call) {
+      return sendJSON(res, 404, { error: "Call not found" }, req);
+    }
 
     const doctorAddress = session.address;
     const accepted = teleTriage.acceptCall(callId, doctorAddress);
@@ -736,10 +780,30 @@ const server = http.createServer(async (req, res) => {
     if (auth.error) {
       return sendJSON(res, auth.statusCode, { error: auth.error }, req);
     }
+    const session = auth.session;
 
     const body = await parseBody(req);
     const { callId, signal } = body;
-    teleTriage.handleSignal(callId, signal);
+
+    const call = teleTriage.getCall(callId);
+    if (!call) {
+      return sendJSON(res, 404, { error: "Call not found" }, req);
+    }
+
+    const callerAddress = session.address;
+    const isPatient = call.patient && call.patient.toLowerCase() === callerAddress;
+    const isDoctor = (call.doctor && call.doctor.toLowerCase() === callerAddress) ||
+                     (call.connectedDoctor && call.connectedDoctor.toLowerCase() === callerAddress);
+
+    if (!isPatient && !isDoctor) {
+      return sendJSON(res, 403, { error: "Forbidden: caller is not a participant in this emergency call" }, req);
+    }
+
+    const safeSignal = signal && typeof signal === 'object'
+      ? { ...signal, senderRole: isPatient ? "patient" : "doctor" }
+      : { senderRole: isPatient ? "patient" : "doctor" };
+
+    teleTriage.handleSignal(callId, safeSignal);
     return sendJSON(res, 200, { success: true }, req);
   }
 
@@ -749,9 +813,25 @@ const server = http.createServer(async (req, res) => {
     if (auth.error) {
       return sendJSON(res, auth.statusCode, { error: auth.error }, req);
     }
+    const session = auth.session;
 
     const body = await parseBody(req);
     const { callId, reason } = body;
+
+    const call = teleTriage.getCall(callId);
+    if (!call) {
+      return sendJSON(res, 404, { error: "Call not found" }, req);
+    }
+
+    const callerAddress = session.address;
+    const isPatient = call.patient && call.patient.toLowerCase() === callerAddress;
+    const isDoctor = (call.doctor && call.doctor.toLowerCase() === callerAddress) ||
+                     (call.connectedDoctor && call.connectedDoctor.toLowerCase() === callerAddress);
+
+    if (!isPatient && !isDoctor) {
+      return sendJSON(res, 403, { error: "Forbidden: caller is not authorized to terminate this emergency call" }, req);
+    }
+
     const terminated = teleTriage.terminateCall(callId, reason);
     return sendJSON(res, 200, { success: true, terminated }, req);
   }
@@ -765,11 +845,38 @@ const server = http.createServer(async (req, res) => {
     const session = auth.session;
 
     const body = await parseBody(req);
-    const { callId, sender, senderRole, message, actionType } = body;
+    const { callId, message, actionType } = body;
+
+    const call = teleTriage.getCall(callId);
+    if (!call) {
+      return sendJSON(res, 404, { error: "Call not found" }, req);
+    }
+
+    const callerAddress = session.address;
+    const isPatient = call.patient && call.patient.toLowerCase() === callerAddress;
+    const isDoctor = (call.doctor && call.doctor.toLowerCase() === callerAddress) ||
+                     (call.connectedDoctor && call.connectedDoctor.toLowerCase() === callerAddress);
+
+    if (!isPatient && !isDoctor) {
+      return sendJSON(res, 403, { error: "Forbidden: caller is not a participant in this emergency call" }, req);
+    }
+
+    // Derive sender identity and role exclusively from the authenticated session
+    let derivedRole;
+    if (isDoctor && session.role === 'doctor') {
+      derivedRole = "doctor";
+    } else if (isPatient && session.role === 'patient') {
+      derivedRole = "patient";
+    } else {
+      return sendJSON(res, 403, { error: "Forbidden: session role does not match participant authorization" }, req);
+    }
+
     const msg = teleTriage.sendPrecautionMessage(callId, {
-      sender: session.address,
-      senderRole: senderRole || session.role || "doctor",
-      message: message || "Emergency notification received. Awaiting assessment by an authorized clinician.",
+      sender: callerAddress,
+      senderRole: derivedRole,
+      message: message || (derivedRole === "doctor"
+        ? "Emergency notification received. Awaiting assessment by an authorized clinician."
+        : "Patient telemetry update received."),
       actionType
     });
     return sendJSON(res, 200, { success: true, msg }, req);
@@ -826,14 +933,24 @@ const server = http.createServer(async (req, res) => {
     const { recordId, reason } = body;
 
     const record = blockchain.records.get(recordId);
-    if (record && record.patient.toLowerCase() !== session.address && session.role !== 'doctor' && session.address !== blockchain.accounts.sentinel.toLowerCase()) {
-      return sendJSON(res, 403, { error: "Forbidden: caller lacks authorization to quarantine this record" }, req);
+    if (!record) {
+      return sendJSON(res, 404, { error: "Record not found" }, req);
+    }
+
+    const callerAddress = session.address;
+    const isOwner = record.patient.toLowerCase() === callerAddress;
+    const isSentinel = callerAddress === blockchain.accounts.sentinel.toLowerCase();
+
+    // Enforce explicit record ownership or designated sentinel authorization.
+    // Do not grant blanket quarantine permission to every account with a doctor role.
+    if (!isOwner && !isSentinel) {
+      return sendJSON(res, 403, { error: "Forbidden: only the patient record owner or designated security sentinel can quarantine this record" }, req);
     }
 
     try {
       const event = blockchain.quarantineRecord({
-        caller: session.address,
-        recordId: recordId || "EHR-2026-9041",
+        caller: callerAddress,
+        recordId,
         reason: reason || "Quarantine triggered by Forensic Alert Daemon"
       });
       return sendJSON(res, 200, { success: true, event }, req);

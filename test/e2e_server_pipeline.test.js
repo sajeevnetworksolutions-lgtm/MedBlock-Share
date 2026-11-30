@@ -283,6 +283,157 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     assert.equal(benchRes.status, 200, 'Public /api/benchmark must remain accessible without auth');
   });
 
+  await t.test('3d. Fine-Grained Authorization, Role Spoofing Rejection & Quarantine Ownership Enforcement', async () => {
+    // Seed authenticated sessions for an unrelated user, a second doctor, and the security sentinel
+    const UNRELATED_TOKEN = "test-token-unrelated-eve-" + Date.now();
+    activeSessions.set(UNRELATED_TOKEN, {
+      address: '0x90f79bf6eb2c4f870365e785982e1f101e93b906',
+      role: 'patient',
+      expiresAt: Date.now() + 7200000
+    });
+
+    const DOCTOR_CHARLIE_TOKEN = "test-token-doctor-charlie-" + Date.now();
+    activeSessions.set(DOCTOR_CHARLIE_TOKEN, {
+      address: '0x2222222222222222222222222222222222222222',
+      role: 'doctor',
+      expiresAt: Date.now() + 7200000
+    });
+
+    const SENTINEL_TOKEN = "test-token-sentinel-" + Date.now();
+    activeSessions.set(SENTINEL_TOKEN, {
+      address: '0x15d34aaf54267db7d7c367839aaf71a00a2c6a65', // Sentinel
+      role: 'sentinel',
+      expiresAt: Date.now() + 7200000
+    });
+
+    // 1. /api/crypto/proxy-transform: Doctor impersonation rejection & role enforcement
+    const impersonateDoctorRes = await httpRequest({
+      path: '/api/crypto/proxy-transform',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DOCTOR_CHARLIE_TOKEN}` },
+      body: {
+        recordId: 'EHR-2026-9041',
+        doctor: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC' // Doctor Bob
+      }
+    });
+    assert.equal(impersonateDoctorRes.status, 403);
+    assert.ok(impersonateDoctorRes.json.error.includes('cannot impersonate another doctor'));
+
+    const patientTransformRes = await httpRequest({
+      path: '/api/crypto/proxy-transform',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
+      body: { recordId: 'EHR-2026-9041' }
+    });
+    assert.equal(patientTransformRes.status, 403);
+    assert.ok(patientTransformRes.json.error.includes('only authorized doctors can execute'));
+
+    // 2. /api/sos/signal: Legitimate participant verification
+    const unrelatedSignalRes = await httpRequest({
+      path: '/api/sos/signal',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${UNRELATED_TOKEN}` },
+      body: {
+        callId: 'CALL-9014',
+        signal: { type: 'offer', sdp: 'fake-sdp' }
+      }
+    });
+    assert.equal(unrelatedSignalRes.status, 403);
+    assert.ok(unrelatedSignalRes.json.error.includes('not a participant in this emergency call'));
+
+    const nonExistentSignalRes = await httpRequest({
+      path: '/api/sos/signal',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
+      body: { callId: 'CALL-NONEXISTENT', signal: {} }
+    });
+    assert.equal(nonExistentSignalRes.status, 404);
+
+    // 3. /api/sos/terminate: Authorization verification
+    const unrelatedTermRes = await httpRequest({
+      path: '/api/sos/terminate',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${UNRELATED_TOKEN}` },
+      body: { callId: 'CALL-9014', reason: 'UNAUTHORIZED_ATTEMPT' }
+    });
+    assert.equal(unrelatedTermRes.status, 403);
+    assert.ok(unrelatedTermRes.json.error.includes('not authorized to terminate'));
+
+    const nonExistentTermRes = await httpRequest({
+      path: '/api/sos/terminate',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
+      body: { callId: 'CALL-NONEXISTENT' }
+    });
+    assert.equal(nonExistentTermRes.status, 404);
+
+    // 4. /api/sos/precaution: Sender identity & role derivation exclusively from session
+    const unrelatedPrecautionRes = await httpRequest({
+      path: '/api/sos/precaution',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${UNRELATED_TOKEN}` },
+      body: { callId: 'CALL-9014', message: 'Intruder message' }
+    });
+    assert.equal(unrelatedPrecautionRes.status, 403);
+
+    const spoofRolePrecautionRes = await httpRequest({
+      path: '/api/sos/precaution',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` }, // Alice (patient)
+      body: {
+        callId: 'CALL-9014',
+        sender: '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC', // Claiming Doctor Bob
+        senderRole: 'doctor', // Spoofing doctor role
+        message: 'Forged clinician directive'
+      }
+    });
+    assert.equal(spoofRolePrecautionRes.status, 200);
+    // Verified: Server derived role & sender strictly from session, ignoring request body spoofing!
+    assert.equal(spoofRolePrecautionRes.json.msg.senderRole, 'patient', 'Role must be derived strictly as patient');
+    assert.equal(spoofRolePrecautionRes.json.msg.sender, '0x70997970c51812dc3a010c7d01b50e0d17dc79c8', 'Sender must match session address');
+
+    // 5. /api/tamper/quarantine: Enforce explicit ownership or sentinel authorization
+    const doctorQuarantineRes = await httpRequest({
+      path: '/api/tamper/quarantine',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` }, // Doctor Bob
+      body: { recordId: 'EHR-2026-9041', reason: 'Doctor trying to quarantine' }
+    });
+    assert.equal(doctorQuarantineRes.status, 403, 'Doctor must not have blanket quarantine permission');
+    assert.ok(doctorQuarantineRes.json.error.includes('only the patient record owner or designated security sentinel'));
+
+    const nonExistentQuarantineRes = await httpRequest({
+      path: '/api/tamper/quarantine',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
+      body: { recordId: 'EHR-NONEXISTENT' }
+    });
+    assert.equal(nonExistentQuarantineRes.status, 404);
+
+    const sentinelQuarantineRes = await httpRequest({
+      path: '/api/tamper/quarantine',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${SENTINEL_TOKEN}` },
+      body: { recordId: 'EHR-2026-9041', reason: 'Sentinel automated quarantine' }
+    });
+    assert.equal(sentinelQuarantineRes.status, 200, 'Sentinel must be authorized to quarantine');
+    assert.equal(sentinelQuarantineRes.json.success, true);
+
+    // 6. Demo re-encryption-key fallback restrictions
+    const missingRekeyNonDemoRes = await httpRequest({
+      path: '/api/consent/grant',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.patient}` },
+      body: {
+        patient: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
+        doctor: '0x2222222222222222222222222222222222222222' // Non-demo Doctor Charlie
+        // No reEncryptionKey provided
+      }
+    });
+    assert.equal(missingRekeyNonDemoRes.status, 400);
+    assert.ok(missingRekeyNonDemoRes.json.error.includes('client-generated PRE re-encryption key is mandatory'));
+  });
+
   let createdRecordId;
   let createdIPFSCID;
   await t.test('4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS)', async () => {

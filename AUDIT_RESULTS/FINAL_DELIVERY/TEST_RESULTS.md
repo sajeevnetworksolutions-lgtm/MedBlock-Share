@@ -11,15 +11,15 @@
 
 Every functional component of MedBlock-Share was tested across automated test suites, smart contract compilation checks, and standalone cryptographic/system verification scripts. We clearly distinguish **actual automated test cases** from compilation tasks and standalone benchmark drivers.
 
-### 1.1 Automated Test Cases (47 Total):
+### 1.1 Automated Test Cases (48 Total):
 | Suite # | Automated Test Suite | Test File / Command | Test Cases | Passed | Failed | Exit Code | Execution Duration |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Suite 1** | Full-Stack Master Test Suite | `node --test test/comprehensive_suite.test.js` | 20 | 20 | 0 | `0` | ~160 ms |
-| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 17 | 17 | 0 | `0` | ~300 ms |
+| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 18 | 18 | 0 | `0` | ~300 ms |
 | **Suite 3** | Hardhat In-Process EVM Contract Tests | `npx hardhat test` | 10 | 10 | 0 | `0` | ~1,850 ms |
-| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **47** | **47** | **0** | **0** | **100% Pass** |
+| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **48** | **48** | **0** | **0** | **100% Pass** |
 
-*Note: Suites 1 and 2 comprise the 37-test npm test suite (`npm test`), with Suite 3 providing 10 in-process EVM tests on Hardhat.*
+*Note: Suites 1 and 2 comprise the 38-test npm test suite (`npm test`), with Suite 3 providing 10 in-process EVM tests on Hardhat.*
 
 ### 1.2 Standalone Verification & Benchmark Scripts:
 | Script | Description | Execution Command | Checks / Scope | Exit Code |
@@ -122,30 +122,31 @@ node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
 
 ▶ Live Application Server Full End-to-End HTTP Pipeline
   ✔ 1. Server Initialization & Boot (70.6311ms)
-  ✔ 2. Web Interface Static HTML Delivery (7.9271ms)
-  ✔ 3. Patient and Doctor Registration (6.2538ms)
-  ✔ 3b. Cryptographic Wallet-Signature Authentication & Replay Prevention (103.2315ms)
-  ✔ 3c. Mandatory Authentication & Authorization Enforcement (Zero-Bypass) (15.4509ms)
-  ✔ 4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS) (7.5326ms)
-  ✔ 4b. Storage Adapter Restart Resilience & Metadata Persistence (27.7229ms)
-  ✔ 5. Doctor Access without Consent is Blocked (403) (4.3055ms)
-  ✔ 6. Consent Grant with BBS98 Re-Encryption Key (5.6096ms)
-  ✔ 7. PRE Proxy Transformation C_A -> C_B & Doctor Decryption (13.2195ms)
-  ✔ 8. Consent Revocation Enforced Immediately (6.4562ms)
-  ✔ 8b. Doctor Decryption without Consent is Rejected (Fail-Closed, No Fabricated STEMI) (2.364ms)
-  ✔ 9. Tamper Defense: Unauthorized Mutation Neutralized & Alert Emitted (4.2354ms)
-  ✔ 10. 1-Click Patient Emergency SOS Signaling (< 380 ms) (4.6746ms)
-  ✔ 11. Tele-Triage Hub: Doctor Accept, WebRTC Signal Exchange & Precaution Chat (10.5923ms)
-  ✔ 12. Graceful Server Teardown (2.7243ms)
-✔ Live Application Server Full End-to-End HTTP Pipeline (300.3053ms)
-ℹ tests 37
+  ✔ 2. Web Interface Static HTML Delivery (11.6695ms)
+  ✔ 3. Patient and Doctor Registration (5.3798ms)
+  ✔ 3b. Cryptographic Wallet-Signature Authentication & Replay Prevention (108.1726ms)
+  ✔ 3c. Mandatory Authentication & Authorization Enforcement (Zero-Bypass) (17.2191ms)
+  ✔ 3d. Fine-Grained Authorization, Role Spoofing Rejection & Quarantine Ownership Enforcement (9.1515ms)
+  ✔ 4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS) (9.7702ms)
+  ✔ 4b. Storage Adapter Restart Resilience & Metadata Persistence (29.8951ms)
+  ✔ 5. Doctor Access without Consent is Blocked (403) (2.9282ms)
+  ✔ 6. Consent Grant with BBS98 Re-Encryption Key (2.5204ms)
+  ✔ 7. PRE Proxy Transformation C_A -> C_B & Doctor Decryption (9.0612ms)
+  ✔ 8. Consent Revocation Enforced Immediately (3.0081ms)
+  ✔ 8b. Doctor Decryption without Consent is Rejected (Fail-Closed, No Fabricated STEMI) (1.1237ms)
+  ✔ 9. Tamper Defense: Unauthorized Mutation Neutralized & Alert Emitted (2.4502ms)
+  ✔ 10. 1-Click Patient Emergency SOS Signaling (< 380 ms) (2.1769ms)
+  ✔ 11. Tele-Triage Hub: Doctor Accept, WebRTC Signal Exchange & Precaution Chat (5.292ms)
+  ✔ 12. Graceful Server Teardown (1.0786ms)
+✔ Live Application Server Full End-to-End HTTP Pipeline (284.4478ms)
+ℹ tests 38
 ℹ suites 8
-ℹ pass 37
+ℹ pass 38
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 1228.3645
+ℹ duration_ms 1047.4407
 ```
 
 ---

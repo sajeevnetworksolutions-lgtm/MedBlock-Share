@@ -212,10 +212,11 @@ This changelog records all source code files, smart contracts, test scripts, and
    - Eliminated all client-side DOM XSS vectors via `escapeHTML` and safe DOM manipulation.
    - `server/app_server.js`: Restricted `extractClientIP` to only trust `X-Forwarded-For` from verified loopback proxies (`127.0.0.1`, `::1`).
 
-7. **Automated Test Suite Expansion (47 Tests Total):**
+7. **Automated Test Suite Expansion (48 Tests Total):**
    - Added tests for wallet signature challenge-response authentication and replay rejection.
    - Added test 3c for mandatory session authentication and authorization enforcement (zero-bypass: missing, expired, invalid, and mismatched tokens).
+   - Added test 3d for fine-grained authorization: doctor impersonation rejection in proxy-transform, participant verification in WebRTC signal/terminate, session derivation of sender identity/role in precaution chat, strict owner/sentinel quarantine authorization, and simulation-restricted demo re-encryption key fallback.
    - Added test for storage adapter metadata persistence and restart reload resilience.
    - Added test for fail-closed doctor decryption without consent.
    - Added Hardhat tests for raw re-encryption key non-exposure and emergency SOS authorization.
-   - All 47 automated tests pass with 100% success (37 in `npm test` + 10 in `npx hardhat test`).
+   - All 48 automated tests pass with 100% success (38 in `npm test` + 10 in `npx hardhat test`).

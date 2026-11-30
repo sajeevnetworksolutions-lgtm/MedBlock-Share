@@ -58,19 +58,19 @@ npx hardhat compile
 
 Before launching the server, verify the integrity of all subsystems using the built-in test runners:
 
-### Test Command 1: Full-Stack Automated Suite (37 Tests)
+### Test Command 1: Full-Stack Automated Suite (38 Tests)
 ```bash
 npm test
 # Or: node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
 ```
-*Expected Result:* `37 passed, 0 failed` in $\approx 1.2$ s across 20 unit/integration tests and 17 live HTTP server tests (including wallet signature auth, zero-bypass mandatory session authorization, persistent storage reload, and fail-closed decryption tests).
+*Expected Result:* `38 passed, 0 failed` in $\approx 1.0$ s across 20 unit/integration tests and 18 live HTTP server tests (including wallet signature auth, zero-bypass mandatory session authorization, fine-grained role/ownership enforcement, persistent storage reload, and fail-closed decryption tests).
 
 ### Test Command 2: Hardhat EVM Smart Contract Tests (10 Tests)
 ```bash
 npx hardhat test
 ```
 *Expected Result:* `10 passing` on local Hardhat EVM node, validating non-reverting tamper defense, emitTamperAlert receipt gas = 30,652, raw key non-exposure, and emergency SOS authorization.
-*(Together with Command 1, a total of 47 automated test cases pass with 100% success).*
+*(Together with Command 1, a total of 48 automated test cases pass with 100% success).*
 
 ### Test Command 3: Python <-> Node.js Cross-Language Crypto Interoperability
 ```bash
