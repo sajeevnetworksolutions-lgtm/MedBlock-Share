@@ -128,7 +128,8 @@ To share a clinical document $M \in \{0, 1\}^*$:
 When Patient $A$ grants record access to Doctor $B$:
 1. Patient $A$ computes the algebraic ratio of the private keys:
    $$rk_{A \to B} = sk_B \cdot (sk_A)^{-1} \pmod q$$
-2. Patient $A$ securely transmits $rk_{A \to B}$ to the Re-Encryption Proxy over an authenticated, TLS-encrypted channel.
+2. Patient $A$ securely transmits $rk_{A \to B}$ to the Re-Encryption Proxy over an authenticated, TLS-encrypted channel where it is stored in the off-chain private enclave (`delegationKeyStore`).
+3. On-chain, `MedBlockRegistry.sol` records only the cryptographic commitment $H_{rk} = \text{keccak256}(rk_{A \to B})$ as $delegationHash$, along with authorization expiration. The raw re-encryption key $rk_{A \to B}$ is never written to public Ethereum storage or returned by any contract getter, guaranteeing zero on-chain leakage of delegation material.
 
 ### 4.5 Proxy Re-Encryption Transformation ($\text{ReEnc}$)
 The semi-trusted proxy transforms ciphertext $\mathcal{C}_A$ into $\mathcal{C}_B$:

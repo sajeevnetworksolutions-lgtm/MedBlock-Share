@@ -34,10 +34,16 @@ The project addresses the fundamental conflict in medical informatics: the need 
 5. **Empirical Benchmarking on 10,000 Records (Synthetic ICU Scenario):**
    - Validated on a 10,000-record Synthetic ICU-Like Clinical Scenario Benchmark with standard critical care telemetry ranges, confirming 99.40% storage cost savings for structured records ($33.60 native vs $0.2016 MedBlock on Polygon L2) and 99.9987% savings for bulk imaging files ($137.63 native vs $0.0018 MedBlock on Polygon L2) under illustrative scenario models.
 6. **Comprehensive Automated Test Suite:**
-   - **42 Automated Test Cases:** 20 comprehensive unit/integration tests + 13 live HTTP server pipeline tests via `node --test` (33/33 passing), plus 9 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
+   - **46 Automated Test Cases:** 20 comprehensive unit/integration tests + 16 live HTTP server pipeline tests via `node --test` (36/36 passing), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
    - Cross-language cryptographic interoperability verified (100% bit-for-bit match via `python test/test_cross_crypto.py`).
    - Direct end-to-end verification script (`node scripts/verify_direct.js`) passing 11 strict assertion checkpoints with non-zero exit safety.
-7. **Publication-Grade Research Documentation:**
+7. **End-to-End Security Hardening:**
+   - On-chain storage records only `delegationHash` commitments; raw re-encryption keys are isolated in private proxy memory.
+   - Fail-closed doctor decryption: complete removal of fabricated clinical fallback diagnoses upon error.
+   - Wallet-signature authentication: challenge-response EIP-191 signatures with single-use nonce invalidation and 2h session tokens.
+   - Persistent storage metadata: chunk metadata (`.meta.json`) stored on disk and restored upon restart.
+   - Time-bounded emergency authorization on-chain via `activeEmergencyAccess`.
+8. **Publication-Grade Research Documentation:**
    - Full 12-section research paper manuscript in Markdown (`docs/RESEARCH_PAPER.md`) and IEEE LaTeX (`docs/medblock_share_manuscript.tex`), alongside detailed itemized corrections (`docs/PAPER_CORRECTIONS.md`).
 
 ---
@@ -95,15 +101,15 @@ The project addresses the fundamental conflict in medical informatics: the need 
 | **IPFS Node** | `server/ipfs_node.js` | Complete & Functional | Content-addressed storage adapter (IPFS dev emulation) |
 | **Benchmark Engine** | `benchmark/mimic3_benchmark.py` | Complete & Functional | 10k synthetic ICU scenario records, dual-scenario storage |
 | **Comprehensive Tests**| `test/comprehensive_suite.test.js`| Complete & Automated | 20 test cases executed, 100% pass rate |
-| **Live Server E2E**    | `test/e2e_server_pipeline.test.js`| Complete & Automated | 13 live HTTP pipeline tests, 100% pass rate |
-| **Hardhat EVM Tests**  | `test/medblock.test.js`           | Complete & Automated | 9/9 Hardhat in-process EVM tests passing |
+| **Live Server E2E**    | `test/e2e_server_pipeline.test.js`| Complete & Automated | 16 live HTTP pipeline tests, 100% pass rate |
+| **Hardhat EVM Tests**  | `test/medblock.test.js`           | Complete & Automated | 10/10 Hardhat in-process EVM tests passing |
 | **Cross-Language Crypto**| `test/test_cross_crypto.py`      | Complete & Automated | Python <-> JS bit-for-bit encryption & decryption |
 
 ---
 
 ## 4. Key Metrics and Verification Evidence
 
-- **Automated Test Results:** 42 automated test cases (20 comprehensive unit/integration + 13 live HTTP pipeline + 9 Hardhat EVM contract tests), 100% passing (0 failures). Standalone verification scripts (`verify_direct.js`, `test_cross_crypto.py`, `mimic3_benchmark.py`) passing with exit code 0.
+- **Automated Test Results:** 46 automated test cases (20 comprehensive unit/integration + 16 live HTTP pipeline + 10 Hardhat EVM contract tests), 100% passing (0 failures). Standalone verification scripts (`verify_direct.js`, `test_cross_crypto.py`, `mimic3_benchmark.py`) passing with exit code 0.
 - **Smart Contract Compilation:** `npx hardhat compile` exits with code 0 and 0 warnings (Solidity 0.8.24, viaIR: true).
 - **Emergency Tele-Triage Latency ($N = 1,000$ Trials):**
   - Local Telemetry Microbenchmark: **0.0065 ms mean** (median: 0.0056 ms, P95: 0.0114 ms, P99: 0.0156 ms) $\le 380$ ms (**COMPLIANT**)

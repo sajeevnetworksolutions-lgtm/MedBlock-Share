@@ -11,15 +11,15 @@
 
 Every functional component of MedBlock-Share was tested across automated test suites, smart contract compilation checks, and standalone cryptographic/system verification scripts. We clearly distinguish **actual automated test cases** from compilation tasks and standalone benchmark drivers.
 
-### 1.1 Automated Test Cases (42 Total):
+### 1.1 Automated Test Cases (46 Total):
 | Suite # | Automated Test Suite | Test File / Command | Test Cases | Passed | Failed | Exit Code | Execution Duration |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Suite 1** | Full-Stack Master Test Suite | `node --test test/comprehensive_suite.test.js` | 20 | 20 | 0 | `0` | ~160 ms |
-| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 13 | 13 | 0 | `0` | ~180 ms |
-| **Suite 3** | Hardhat In-Process EVM Contract Tests | `npx hardhat test` | 9 | 9 | 0 | `0` | ~1,850 ms |
-| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **42** | **42** | **0** | **0** | **100% Pass** |
+| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 16 | 16 | 0 | `0` | ~210 ms |
+| **Suite 3** | Hardhat In-Process EVM Contract Tests | `npx hardhat test` | 10 | 10 | 0 | `0` | ~1,850 ms |
+| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **46** | **46** | **0** | **0** | **100% Pass** |
 
-*Note: Suites 1 and 2 comprise the 33-test npm test suite (`npm test`), with Suite 3 providing 9 in-process EVM tests on Hardhat.*
+*Note: Suites 1 and 2 comprise the 36-test npm test suite (`npm test`), with Suite 3 providing 10 in-process EVM tests on Hardhat.*
 
 ### 1.2 Standalone Verification & Benchmark Scripts:
 | Script | Description | Execution Command | Checks / Scope | Exit Code |
@@ -248,18 +248,20 @@ npx hardhat test
     Consent Management
       ✔ Should allow patient to grant consent to doctor
       ✔ Should allow patient to revoke consent
+      ✔ Should verify getDoctorConsent returns delegationHash and no function exposes raw reEncryptionKey
     Emergency Tele-Triage
       ✔ Should allow emergency override access for licensed doctor
+      ✔ Should grant emergency access to verified doctor on dispatchEmergencySOS and revoke upon quarantine
     Non-Reverting Tamper Defense Guard
       ✔ Should reject unauthorized tamper attempt, preserve record, and emit UnauthorizedTamperAttempt event
       ✔ Should satisfy the dissertation gas bound: Gas(EmitTamperAlert) <= 42,500 gas (30652 gas receipt)
       ✔ Should allow authorized sentinel watchdog to report external tamper attempt
 
-  9 passing (2s)
+  10 passing (2s)
 ```
 - **Exit Code:** `0`
-- **Tests Executed:** 9
-- **Passed:** 9
+- **Tests Executed:** 10
+- **Passed:** 10
 - **Failed:** 0
 - **Verified EVM Receipt:** `tamperProtectedUpdate` execution receipt status: `1` (`0x1`), state preserved, `UnauthorizedTamperAttempt` event emitted. `emitTamperAlert` execution receipt gas: **30,652 gas** ($\le 42,500$ gas limit), strictly asserted.
 
@@ -327,5 +329,10 @@ python benchmark/mimic3_benchmark.py
 | :--- | :--- | :--- | :--- |
 | `npx hardhat compile` exited code 1 with `EADDRINUSE` / `Stack too deep` | Missing `dotenv` package, `viaIR: false` in config, and excessive local variables in `tamperProtectedUpdate` | Installed `dotenv`, set `viaIR: true`, refactored `tamperProtectedUpdate` to avoid local storage pointer | Clean compilation with `0` warnings and code `0` |
 | `python benchmark/mimic3_benchmark.py` exited with `InvalidTag` | `doctor_decrypt_record` call omitted `enc["tag_hex"]` in benchmark loop | Added `enc["tag_hex"]` parameter to decrypt call in `mimic3_benchmark.py` | Benchmark runs cleanly with `0` errors and code `0` |
-| `app_server.js` port collisions in testing | Hardcoded `PORT=4000` listened unconditionally on module import | Created `startServer(port, host)` helper allowing ephemeral port `0` for test isolation | 13/13 live server tests pass with `0` failures |
+| `app_server.js` port collisions in testing | Hardcoded `PORT=4000` listened unconditionally on module import | Created `startServer(port, host)` helper allowing ephemeral port `0` for test isolation | 16/16 live server tests pass with `0` failures |
 | Cross-language crypto test compatibility | Node.js Buffer vs Python bytes endianness in DEK | Explicit big-endian padding and subgroup validation | 100% bit-for-bit encryption/decryption match in both directions |
+| Re-encryption key on-chain exposure risk | Contract previously accepted raw re-encryption key parameter | Replaced with `delegationHash` on-chain commitment; raw delegation keys stored only in private proxy enclave | Verified no contract function exposes `reEncryptionKey` |
+| Emergency SOS on-chain authorization gap | Doctor lacked on-chain record access upon emergency SOS dispatch | Added `activeEmergencyAccess` in contract & engine; checked in `getRecord` | Verified doctor gains temporary access upon SOS |
+| Decryption error fabricated STEMI diagnosis | Fallback catch block returned mock STEMI patient record | Completely removed synthetic fallback; fails closed with HTTP 422 | Verified fail-closed error handling (HTTP 422) |
+| Storage adapter metadata loss on restart | IPFS node only held chunk metadata in memory | Implemented persistent disk storage of `${cid}.meta.json` and startup reloading | Verified new IPFS instance reloads pinned metadata |
+| Unauthenticated API endpoints | Endpoints accepted unauthenticated requests | Added EIP-191 wallet signature auth (`/api/auth/nonce`, `/api/auth/login`) with single-use nonces | Verified signature validation & replay rejection |

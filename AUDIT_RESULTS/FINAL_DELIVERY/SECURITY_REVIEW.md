@@ -43,7 +43,7 @@ BBS98 is an algebraic ElGamal-style PRE scheme. The security evaluator must make
    If the semi-trusted proxy colludes with Doctor $B$ (the delegatee), they can compute Patient $A$'s secret key directly:
    $$sk_A = sk_B \cdot (rk_{A \to B})^{-1} \pmod q$$
 3. **Operational Mitigations in MedBlock-Share:**
-   - **Isolation of Re-Encryption Keys:** In MedBlock-Share, re-encryption keys are never stored on the public blockchain; they are transmitted to the proxy over TLS and stored in restricted in-memory enclaves.
+   - **Isolation of Re-Encryption Keys:** In MedBlock-Share, re-encryption keys are never stored on the public blockchain; `contracts/MedBlockRegistry.sol` stores only the cryptographic commitment `delegationHash = keccak256(rk_{A \to B})`. Contract getters return `(bool isAuthorized, string memory delegationHash, uint256 expiry)` and no getter exposes raw keys. Raw delegation keys are stored and retrieved exclusively by the private proxy enclave (`blockchain.delegationKeyStore`) subject to active on-chain consent.
    - **Access Revocation:** Upon consent revocation on-chain, the proxy immediately purges $rk_{A \to B}$ from memory.
    - **Path to Unidirectional Pairings:** For zero-trust deployments where proxy collusion is an active threat vector, we recommend upgrading the cryptographic engine to a unidirectional bilinear pairing scheme (e.g., AFGH05) or threshold lattice scheme (e.g., Umbral).
 
@@ -104,6 +104,13 @@ In `contracts/MedBlockRegistry.sol`, we designed `tamperProtectedUpdate`:
 ### 3.2 Storage Adapter & Cryptographic Boundaries
 - **IPFS Adapter Scope:** `server/ipfs_node.js` serves as a local content-addressed storage adapter (IPFS emulation for development). In production deployments, it connects to a dedicated external Kubo IPFS node or Pinata pinning service. Local unpinning purges data locally, but does not guarantee complete deletion across external public IPFS nodes if third-party peers have cached the data.
 - **Cryptographic Scope & Formal Proofs:** Test suites demonstrate algebraic correctness across 2048-bit prime subgroup checks ($y^q \equiv 1 \pmod p$) and AES-256-GCM authentication tags, but do not constitute a formal reductionist security proof. BBS98 is bidirectional and vulnerable to delegatee-proxy collusion. Re-encryption keys are short-lived and access-controlled.
+
+### 3.3 API Authentication, Authorization & Storage Persistence
+- **EIP-191 Challenge-Response Authentication:** API endpoints enforce ECDSA cryptographic wallet authentication (`/api/auth/nonce`, `/api/auth/login`). Nonces are single-use and expire within 5 minutes to prevent replay attacks. Authenticated sessions receive 256-bit cryptographically random tokens (`crypto.randomBytes(32)`) valid for 2 hours.
+- **Fail-Closed Decryption & Elimination of Fabricated Data:** The doctor decryption pipeline in `server/app_server.js` strictly fails closed with HTTP 422 upon cryptographic or authorization errors. Synthetic fallback patient records (e.g. simulated STEMI diagnoses) have been completely removed.
+- **Trusted Reverse Proxy IP Extraction:** The application server extracts client IP addresses strictly from trusted loopback reverse proxies (`127.0.0.1`, `::1`), preventing client-controlled `X-Forwarded-For` header spoofing.
+- **Persistent Storage Metadata:** `server/ipfs_node.js` writes chunk metadata (`${cid}.meta.json`) to disk alongside chunk payloads, ensuring cryptographic IVs, authentication tags, and MIME types persist across server restarts.
+- **Frontend XSS Prevention:** All user-supplied data displayed in the web dashboard (`client/public/index.html`) is sanitized via `escapeHTML()` and rendered using safe DOM `textContent` APIs.
 
 ---
 

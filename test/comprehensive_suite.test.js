@@ -225,7 +225,9 @@ describe("MedBlock-Share Full-Stack Master Test Suite", () => {
 
       const consent = blockchain.getDoctorConsent(blockchain.accounts.patient, blockchain.accounts.doctor);
       assert.strictEqual(consent.isAuthorized, true);
-      assert.strictEqual(consent.reEncryptionKey, rk);
+      assert.ok(consent.delegationHash, "Consent must contain cryptographic delegation hash");
+      assert.strictEqual(consent.reEncryptionKey, undefined, "Public consent must NEVER expose raw reEncryptionKey");
+      assert.strictEqual(blockchain.getProxyDelegationKey(blockchain.accounts.patient, blockchain.accounts.doctor), rk);
 
       const record = blockchain.getRecord(consentRecordId, blockchain.accounts.doctor);
       assert.strictEqual(record.recordId, consentRecordId);

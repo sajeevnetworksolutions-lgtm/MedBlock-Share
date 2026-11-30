@@ -114,7 +114,7 @@ Patient $A$ authorizes Doctor $B$ by computing the modular ratio:
 \begin{equation}
 rk_{A \to B} = sk_B \cdot (sk_A)^{-1} \pmod q.
 \end{equation}
-The re-encryption key is transmitted to the proxy over an authenticated, encrypted channel.
+The re-encryption key is transmitted to the proxy over an authenticated, encrypted channel and retained in private proxy memory. On-chain, the registry contract records only the cryptographic commitment $H_{rk} = \mathrm{keccak256}(rk_{A \to B})$ as \texttt{delegationHash}; raw delegation keys are never stored on-chain or returned by contract getters.
 
 \subsubsection{Proxy Transformation ($\mathrm{ReEnc}$)}
 Upon validating that $c_1^q \equiv 1 \pmod p$, the proxy transforms the ciphertext:

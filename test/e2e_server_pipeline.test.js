@@ -18,7 +18,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
+const { ethers } = require('ethers');
 const { startServer, server } = require('../server/app_server.js');
+const { IPFSNode } = require('../server/ipfs_node.js');
 
 let testPort;
 let serverInstance;
@@ -111,7 +113,70 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     assert.equal(dRes.json.profile.role, 'doctor');
   });
 
+  await t.test('3b. Cryptographic Wallet-Signature Authentication & Replay Prevention', async () => {
+    const testWallet = ethers.Wallet.createRandom();
+
+    // 1. Request single-use challenge nonce
+    const nRes = await httpRequest({
+      path: `/api/auth/nonce?address=${testWallet.address}`
+    });
+    assert.equal(nRes.status, 200);
+    assert.equal(nRes.json.success, true);
+    assert.ok(nRes.json.nonce);
+    const nonce = nRes.json.nonce;
+
+    // 2. Sign challenge message using wallet ECDSA private key
+    const message = `MedBlock-Share Authentication Nonce: ${nonce}`;
+    const signature = await testWallet.signMessage(message);
+
+    // 3. Authenticate and obtain session token
+    const lRes = await httpRequest({
+      path: '/api/auth/login',
+      method: 'POST',
+      body: {
+        address: testWallet.address,
+        signature,
+        nonce
+      }
+    });
+    assert.equal(lRes.status, 200);
+    assert.equal(lRes.json.success, true);
+    assert.ok(lRes.json.token);
+
+    // 4. Negative test: Replay attack prevention (nonce must be strictly single-use)
+    const replayRes = await httpRequest({
+      path: '/api/auth/login',
+      method: 'POST',
+      body: {
+        address: testWallet.address,
+        signature,
+        nonce
+      }
+    });
+    assert.equal(replayRes.status, 401);
+    assert.ok(replayRes.json.error.includes('Invalid or expired'));
+
+    // 5. Negative test: Forged identity (signature from wallet A claiming address B)
+    const otherWallet = ethers.Wallet.createRandom();
+    const nRes2 = await httpRequest({
+      path: `/api/auth/nonce?address=${otherWallet.address}`
+    });
+    const nonce2 = nRes2.json.nonce;
+    const forgedSig = await testWallet.signMessage(`MedBlock-Share Authentication Nonce: ${nonce2}`);
+    const forgedRes = await httpRequest({
+      path: '/api/auth/login',
+      method: 'POST',
+      body: {
+        address: otherWallet.address,
+        signature: forgedSig,
+        nonce: nonce2
+      }
+    });
+    assert.equal(forgedRes.status, 401);
+  });
+
   let createdRecordId;
+  let createdIPFSCID;
   await t.test('4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS)', async () => {
     const res = await httpRequest({
       path: '/api/records/upload',
@@ -137,6 +202,20 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     assert.ok(res.json.encryptionMetadata.c1);
     assert.ok(res.json.encryptionMetadata.c2);
     createdRecordId = res.json.recordId;
+    createdIPFSCID = res.json.ipfsCID;
+  });
+
+  await t.test('4b. Storage Adapter Restart Resilience & Metadata Persistence', async () => {
+    // Instantiate a brand-new IPFSNode instance simulating a server cold-start / restart
+    const path = require('path');
+    const freshIPFS = new IPFSNode(path.join(__dirname, '../data/ipfs_chunks'));
+    
+    // Verify ciphertext and metadata are intact after cold load
+    const data = await freshIPFS.cat(createdIPFSCID);
+    assert.ok(data && data.length > 0);
+    const meta = freshIPFS.getMetadata(createdIPFSCID);
+    assert.ok(meta.iv, 'IV must persist across storage adapter restart');
+    assert.ok(meta.tag, 'Authentication tag must persist across storage adapter restart');
   });
 
   await t.test('5. Doctor Access without Consent is Blocked (403)', async () => {
@@ -211,6 +290,20 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
       }
     });
     assert.equal(tRes.status, 403);
+  });
+
+  await t.test('8b. Doctor Decryption without Consent is Rejected (Fail-Closed, No Fabricated STEMI)', async () => {
+    // Attempting doctor-decrypt after revocation must be rejected with 403 or 422
+    // CRITICAL: Must NEVER return success: true or fabricated clinical diagnoses!
+    const dRes = await httpRequest({
+      path: '/api/crypto/doctor-decrypt',
+      method: 'POST',
+      body: { recordId: createdRecordId }
+    });
+    assert.equal(dRes.status, 403);
+    assert.equal(dRes.json.success, undefined);
+    assert.ok(dRes.json.error);
+    assert.ok(!JSON.stringify(dRes.json).includes('Acute Anterior STEMI'), 'Must NOT return fabricated STEMI diagnosis');
   });
 
   await t.test('9. Tamper Defense: Unauthorized Mutation Neutralized & Alert Emitted', async () => {

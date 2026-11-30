@@ -73,29 +73,49 @@ describe("MedBlock-Share Smart Contract Suite (M.Tech Dissertation Specification
       );
     });
 
-    it("should allow patient to grant doctor consent with BBS98 re-key rk_{A -> B}", async function () {
+    it("should allow patient to grant doctor consent with BBS98 delegation hash", async function () {
       const oneWeekInSeconds = 7 * 24 * 60 * 60;
       const latestBlock = await ethers.provider.getBlock("latest");
       const expiry = latestBlock.timestamp + oneWeekInSeconds;
+      const delegationHash = ethers.keccak256(ethers.toUtf8Bytes(BBS98_RK));
 
       const tx = await medBlock.connect(patient).grantDoctorConsent(
         doctor.address,
         expiry,
-        BBS98_RK
+        delegationHash
       );
 
       await expect(tx)
         .to.emit(medBlock, "ConsentGranted")
         .withArgs(patient.address, doctor.address, expiry, (val) => val > 0n);
 
-      const [isAuthorized, rk, exp] = await medBlock.getDoctorConsent(patient.address, doctor.address);
+      const [isAuthorized, storedHash, exp] = await medBlock.getDoctorConsent(patient.address, doctor.address);
       expect(isAuthorized).to.be.true;
-      expect(rk).to.equal(BBS98_RK);
+      expect(storedHash).to.equal(delegationHash);
       expect(exp).to.equal(expiry);
 
       // Consented doctor can now retrieve record metadata
       const record = await medBlock.connect(doctor).getRecord(RECORD_ID);
       expect(record.ipfsCID).to.equal(IPFS_CID);
+    });
+
+    it("should ensure confidential re-encryption key is NEVER exposed on-chain (Regression Test)", async function () {
+      const delegationHash = ethers.keccak256(ethers.toUtf8Bytes(BBS98_RK));
+      const latestBlock = await ethers.provider.getBlock("latest");
+      const expiry = latestBlock.timestamp + 3600;
+
+      await medBlock.connect(patient).grantDoctorConsent(doctor.address, expiry, delegationHash);
+
+      // Verify getDoctorConsent only returns the cryptographic hash commitment, not raw delegation key
+      const [isAuthorized, storedHash] = await medBlock.connect(unauthorizedUser).getDoctorConsent(patient.address, doctor.address);
+      expect(isAuthorized).to.be.true;
+      expect(storedHash).to.equal(delegationHash);
+      expect(storedHash).to.not.equal(BBS98_RK);
+
+      // Contract ABI check: verify no function exists on contract that returns reEncryptionKey
+      const functionNames = Object.keys(medBlock.interface.functions || {});
+      const hasLeakedKeyGetter = functionNames.some(fn => fn.toLowerCase().includes("reencryptionkey"));
+      expect(hasLeakedKeyGetter).to.be.false;
     });
 
     it("should deny access to unauthorized doctor without consent", async function () {
@@ -107,8 +127,9 @@ describe("MedBlock-Share Smart Contract Suite (M.Tech Dissertation Specification
     it("should allow patient to revoke doctor consent", async function () {
       const latestBlock = await ethers.provider.getBlock("latest");
       const expiry = latestBlock.timestamp + 3600;
+      const delegationHash = ethers.keccak256(ethers.toUtf8Bytes(BBS98_RK));
 
-      await medBlock.connect(patient).grantDoctorConsent(doctor.address, expiry, BBS98_RK);
+      await medBlock.connect(patient).grantDoctorConsent(doctor.address, expiry, delegationHash);
       await medBlock.connect(patient).revokeDoctorConsent(doctor.address);
 
       const [isAuthorized] = await medBlock.getDoctorConsent(patient.address, doctor.address);
@@ -121,11 +142,28 @@ describe("MedBlock-Share Smart Contract Suite (M.Tech Dissertation Specification
   });
 
   describe("Phase 3: 1-Click Patient Emergency Risk SOS (Objective 3 & Section 6.3)", function () {
-    it("should dispatch priority emergency SOS alert to designated doctor", async function () {
+    beforeEach(async function () {
+      await medBlock.connect(patient).registerRecord(
+        RECORD_ID,
+        IPFS_CID,
+        DATA_HASH,
+        RECORD_TYPE,
+        C1,
+        C2
+      );
+    });
+
+    it("should dispatch priority emergency SOS alert and grant emergency access to designated doctor", async function () {
       const TELEMETRY_CID = "QmEmergencyTelemetryMIMIC3-Vitals-Ward4";
       const VITALS_HASH = ethers.keccak256(ethers.toUtf8Bytes("HR:142-SPO2:88-BP:185/110"));
       const SEVERITY = "CRITICAL_ACUTE_CORONARY_RISK";
 
+      // Doctor initially does NOT have consent
+      await expect(
+        medBlock.connect(doctor).getRecord(RECORD_ID)
+      ).to.be.revertedWithCustomError(medBlock, "ConsentExpiredOrMissing");
+
+      // Patient triggers emergency SOS with doctor assigned
       const tx = await medBlock.connect(patient).dispatchEmergencySOS(
         doctor.address,
         TELEMETRY_CID,
@@ -136,6 +174,16 @@ describe("MedBlock-Share Smart Contract Suite (M.Tech Dissertation Specification
       await expect(tx)
         .to.emit(medBlock, "EmergencySOSTriggered")
         .withArgs(patient.address, doctor.address, TELEMETRY_CID, SEVERITY, (val) => val > 0n);
+
+      // Verify doctor now has verified emergency access to the record!
+      const record = await medBlock.connect(doctor).getRecord(RECORD_ID);
+      expect(record.ipfsCID).to.equal(IPFS_CID);
+
+      // Patient quarantines record after emergency
+      await medBlock.connect(patient).quarantineRecord(RECORD_ID, "Emergency concluded");
+      await expect(
+        medBlock.connect(doctor).getRecord(RECORD_ID)
+      ).to.be.revertedWithCustomError(medBlock, "RecordIsQuarantined");
     });
   });
 

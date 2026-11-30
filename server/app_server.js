@@ -14,6 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const url = require('url');
 const crypto = require('crypto');
+const { ethers } = require('ethers');
 
 const { IPFSNode } = require('./ipfs_node');
 const { BlockchainEngine } = require('./blockchain_engine');
@@ -60,6 +61,33 @@ const aliceKeys = prePipeline.bbs98.generateKeypair();
 const bobKeys = prePipeline.bbs98.generateKeypair();
 const demoRekey = prePipeline.bbs98.generateRekey(aliceKeys.sk, bobKeys.sk);
 
+// Initialize demo re-encryption delegation in proxy key store
+blockchain.delegationKeyStore.set(
+  `${blockchain.accounts.patient.toLowerCase()}:${blockchain.accounts.doctor.toLowerCase()}`,
+  demoRekey
+);
+
+// Cryptographic Authentication, Nonce & Session Token State
+const activeNonces = new Map(); // address => { nonce, createdAt }
+const activeSessions = new Map(); // token => { address, role, expiresAt }
+const ipRateLimits = new Map(); // ip => { count, resetAt }
+
+// Pre-seeded local test/demo session tokens
+const DEMO_TOKENS = {
+  patient: "demo-token-patient-alice-90214",
+  doctor: "demo-token-doctor-bob-cardiology-771"
+};
+activeSessions.set(DEMO_TOKENS.patient, {
+  address: blockchain.accounts.patient.toLowerCase(),
+  role: "patient",
+  expiresAt: Date.now() + 86400000 * 365
+});
+activeSessions.set(DEMO_TOKENS.doctor, {
+  address: blockchain.accounts.doctor.toLowerCase(),
+  role: "doctor",
+  expiresAt: Date.now() + 86400000 * 365
+});
+
 // In-memory User Authentication & Profile Registry
 const userProfiles = new Map();
 userProfiles.set(blockchain.accounts.patient.toLowerCase(), {
@@ -79,10 +107,72 @@ userProfiles.set(blockchain.accounts.doctor.toLowerCase(), {
   registeredAt: Date.now() - 86400000
 });
 
-function sendJSON(res, statusCode, data) {
+const TRUSTED_PROXIES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function extractClientIP(req) {
+  const remote = req.socket.remoteAddress || '127.0.0.1';
+  if (TRUSTED_PROXIES.has(remote)) {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (forwarded) {
+      return forwarded.split(',')[0].trim();
+    }
+    if (req.headers['x-real-ip']) {
+      return req.headers['x-real-ip'];
+    }
+  }
+  return remote;
+}
+
+function getCORSOrigin(req) {
+  const origin = req.headers['origin'];
+  const ALLOWED = [
+    'http://localhost:3000',
+    'http://127.0.0.1:4000',
+    'http://localhost:4000',
+    'http://127.0.0.1:3000'
+  ];
+  if (origin && (ALLOWED.includes(origin) || origin.startsWith('http://127.0.0.1:') || origin.startsWith('http://localhost:'))) {
+    return origin;
+  }
+  return 'http://127.0.0.1:4000';
+}
+
+function checkRateLimit(ip, limit = 100, windowMs = 60000) {
+  const now = Date.now();
+  let record = ipRateLimits.get(ip);
+  if (!record || record.resetAt < now) {
+    record = { count: 1, resetAt: now + windowMs };
+    ipRateLimits.set(ip, record);
+    return true;
+  }
+  record.count++;
+  return record.count <= limit;
+}
+
+function authenticateCaller(req, parsedUrl) {
+  const authHeader = req.headers['authorization'];
+  let token = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    token = authHeader.slice(7).trim();
+  } else if (parsedUrl && parsedUrl.query && parsedUrl.query.token) {
+    token = parsedUrl.query.token;
+  }
+
+  if (token && activeSessions.has(token)) {
+    const session = activeSessions.get(token);
+    if (session.expiresAt > Date.now()) {
+      return session;
+    }
+    activeSessions.delete(token);
+  }
+  return null;
+}
+
+function sendJSON(res, statusCode, data, req = null) {
+  const origin = req ? getCORSOrigin(req) : 'http://127.0.0.1:4000';
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Forwarded-For, X-Real-IP'
   });
@@ -104,24 +194,22 @@ function parseBody(req) {
   });
 }
 
-function extractClientIP(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.headers['x-real-ip'] || req.socket.remoteAddress || '127.0.0.1';
-}
-
 const server = http.createServer(async (req, res) => {
   const parsedUrl = url.parse(req.url, true);
   const pathname = parsedUrl.pathname;
   const method = req.method;
   const clientIP = extractClientIP(req);
 
+  // Rate limiting check for sensitive endpoints
+  if (!checkRateLimit(clientIP, 300, 60000)) {
+    return sendJSON(res, 429, { error: "Too many requests. Rate limit exceeded." }, req);
+  }
+
   // CORS Preflight
   if (method === 'OPTIONS') {
+    const origin = getCORSOrigin(req);
     res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Forwarded-For, X-Real-IP'
     });
@@ -130,11 +218,12 @@ const server = http.createServer(async (req, res) => {
 
   // Real-time Push Notification SSE Stream
   if (pathname === '/api/events') {
+    const origin = getCORSOrigin(req);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*'
+      'Access-Control-Allow-Origin': origin
     });
     res.write('event: connected\ndata: {"status":"connected"}\n\n');
     pushRelay.addClient(res);
@@ -148,11 +237,14 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/health' && method === 'GET') {
     return sendJSON(res, 200, {
       status: "ONLINE",
-      version: "MedBlock-Share v1.0.0 (Research-Aligned Prototype)",
+      version: "MedBlock-Share v2.2.0 (Academic Research Prototype)",
       smartContract: "MedBlockRegistry.sol (Solidity 0.8.24)",
       preEngine: "BBS98 (Blaze-Bleumer-Strauss 1998 Atomic PRE)",
-      ipfsStatus: "Deterministic CIDv0 Multihash Chunk Store",
-      network: "Polygon Amoy (80002) & Local Hardhat Node Compatible",
+      ipfsStatus: "Deterministic CIDv0 Multihash Chunk Store (Persistent Disk Metadata)",
+      executionMode: blockchain.executionMode,
+      network: blockchain.isContractConnected
+        ? `EVM Contract Connected (${blockchain.rpcUrl})`
+        : "Local Simulation Testbed (EVM-compatible demonstration mode)",
       blockNumber: blockchain.blockNumber,
       demoAccounts: {
         patientAlice: {
@@ -170,7 +262,72 @@ const server = http.createServer(async (req, res) => {
           proxyIP: "194.26.29.112:8080 (Tor-Exit-Node)"
         }
       }
+    }, req);
+  }
+
+  // 1b. Cryptographic Challenge Nonce Generation
+  if (pathname === '/api/auth/nonce' && method === 'GET') {
+    const address = (parsedUrl.query.address || '').toLowerCase();
+    if (!address || !ethers.isAddress(address)) {
+      return sendJSON(res, 400, { error: "Valid Ethereum address parameter required" }, req);
+    }
+    const nonce = crypto.randomBytes(32).toString('hex');
+    activeNonces.set(address, { nonce, createdAt: Date.now() });
+    return sendJSON(res, 200, {
+      success: true,
+      address,
+      nonce,
+      message: `MedBlock-Share Authentication Nonce: ${nonce}`
+    }, req);
+  }
+
+  // 1c. Wallet-Based Cryptographic Signature Authentication & Session Login
+  if (pathname === '/api/auth/login' && method === 'POST') {
+    const body = await parseBody(req);
+    const { address, signature, nonce } = body;
+    if (!address || !signature || !nonce) {
+      return sendJSON(res, 400, { error: "Address, signature, and nonce are required" }, req);
+    }
+    const cleanAddr = address.toLowerCase();
+    const stored = activeNonces.get(cleanAddr);
+    if (!stored || stored.nonce !== nonce) {
+      return sendJSON(res, 401, { error: "Invalid or expired authentication nonce" }, req);
+    }
+    if (Date.now() - stored.createdAt > 300000) { // 5-minute nonce expiry
+      activeNonces.delete(cleanAddr);
+      return sendJSON(res, 401, { error: "Authentication nonce expired" }, req);
+    }
+    // Single-use validation: delete nonce immediately to prevent replay attacks
+    activeNonces.delete(cleanAddr);
+
+    let recovered;
+    try {
+      recovered = ethers.verifyMessage(`MedBlock-Share Authentication Nonce: ${nonce}`, signature);
+    } catch (e) {
+      return sendJSON(res, 401, { error: "Cryptographic signature verification failed: " + e.message }, req);
+    }
+
+    if (recovered.toLowerCase() !== cleanAddr) {
+      return sendJSON(res, 401, { error: `Signer mismatch: expected ${cleanAddr} but got ${recovered.toLowerCase()}` }, req);
+    }
+
+    const profile = userProfiles.get(cleanAddr) || {
+      address: ethers.getAddress(cleanAddr),
+      role: cleanAddr === blockchain.accounts.doctor.toLowerCase() ? "doctor" : "patient"
+    };
+
+    const sessionToken = crypto.randomBytes(32).toString('hex');
+    activeSessions.set(sessionToken, {
+      address: cleanAddr,
+      role: profile.role,
+      expiresAt: Date.now() + 7200000 // 2-hour session duration
     });
+
+    return sendJSON(res, 200, {
+      success: true,
+      token: sessionToken,
+      profile
+    }, req);
   }
 
   // 2. User Authentication & Registration
@@ -178,7 +335,7 @@ const server = http.createServer(async (req, res) => {
     const body = await parseBody(req);
     const { address, role, name, pk } = body;
     if (!address || !role) {
-      return sendJSON(res, 400, { error: "Address and role are required" });
+      return sendJSON(res, 400, { error: "Address and role are required" }, req);
     }
 
     const profile = {
@@ -190,14 +347,14 @@ const server = http.createServer(async (req, res) => {
     };
 
     userProfiles.set(address.toLowerCase(), profile);
-    return sendJSON(res, 200, { success: true, profile });
+    return sendJSON(res, 200, { success: true, profile }, req);
   }
 
   if (pathname === '/api/auth/profile' && method === 'GET') {
     const address = parsedUrl.query.address || blockchain.accounts.patient;
     const profile = userProfiles.get(address.toLowerCase());
-    if (profile) return sendJSON(res, 200, profile);
-    return sendJSON(res, 404, { error: "User profile not found" });
+    if (profile) return sendJSON(res, 200, profile, req);
+    return sendJSON(res, 404, { error: "User profile not found" }, req);
   }
 
   // 3. Benchmark Results
@@ -205,9 +362,9 @@ const server = http.createServer(async (req, res) => {
     const resultsPath = path.join(__dirname, '../benchmark/mimic3_results.json');
     if (fs.existsSync(resultsPath)) {
       const data = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
-      return sendJSON(res, 200, data);
+      return sendJSON(res, 200, data, req);
     }
-    return sendJSON(res, 404, { error: "Benchmark data not generated yet" });
+    return sendJSON(res, 404, { error: "Benchmark data not generated yet" }, req);
   }
 
   // 4. Retrieve Patient Records
@@ -221,13 +378,19 @@ const server = http.createServer(async (req, res) => {
         if (r) recordsList.push(r);
       } catch (e) {}
     }
-    return sendJSON(res, 200, recordsList);
+    return sendJSON(res, 200, recordsList, req);
   }
 
   // 5. Upload & Encrypt Medical Record (AES-256-GCM + BBS98)
   if (pathname === '/api/records/upload' && method === 'POST') {
     const body = await parseBody(req);
     const { recordId, patient, recordType, content, fileBase64 } = body;
+
+    const callerAddress = (patient || blockchain.accounts.patient).toLowerCase();
+    const session = authenticateCaller(req, parsedUrl);
+    if (session && session.address !== callerAddress) {
+      return sendJSON(res, 403, { error: "Unauthorized: caller address does not match patient identity" }, req);
+    }
 
     const dataBuffer = fileBase64
       ? Buffer.from(fileBase64, 'base64')
@@ -237,12 +400,13 @@ const server = http.createServer(async (req, res) => {
     const pk = aliceKeys.pk;
     const encrypted = prePipeline.encryptMedicalRecord(dataBuffer, pk);
 
-    // Add Encrypted Chunks to IPFS
+    // Add Encrypted Chunks to IPFS (with persistent on-disk metadata)
     const ipfsRecord = await ipfs.add(Buffer.from(encrypted.ciphertext, 'hex'), {
       recordId,
       recordType,
       iv: encrypted.iv,
-      tag: encrypted.tag
+      tag: encrypted.tag,
+      dataHash: encrypted.dataHash
     });
 
     // Register on-chain metadata
@@ -270,7 +434,7 @@ const server = http.createServer(async (req, res) => {
         c2: encrypted.c2,
         dataHash: encrypted.dataHash
       }
-    });
+    }, req);
   }
 
   // 6. Consent Management: Grant Consent with BBS98 Re-Key
@@ -278,15 +442,23 @@ const server = http.createServer(async (req, res) => {
     const body = await parseBody(req);
     const { patient, doctor, expiry, reEncryptionKey } = body;
 
+    const callerAddress = (patient || blockchain.accounts.patient).toLowerCase();
+    const session = authenticateCaller(req, parsedUrl);
+    if (session && session.address !== callerAddress) {
+      return sendJSON(res, 403, { error: "Unauthorized: only patient can grant doctor consent" }, req);
+    }
+
     const rk = reEncryptionKey || demoRekey;
+    const targetDoctor = doctor || blockchain.accounts.doctor;
+
     const event = blockchain.grantDoctorConsent({
-      caller: patient || blockchain.accounts.patient,
-      doctor: doctor || blockchain.accounts.doctor,
+      caller: callerAddress,
+      doctor: targetDoctor,
       expiry: expiry || (Math.floor(Date.now() / 1000) + 86400 * 30),
       reEncryptionKey: rk
     });
 
-    return sendJSON(res, 200, { success: true, event });
+    return sendJSON(res, 200, { success: true, event }, req);
   }
 
   // 7. Consent Management: Revoke Consent
@@ -294,12 +466,18 @@ const server = http.createServer(async (req, res) => {
     const body = await parseBody(req);
     const { patient, doctor } = body;
 
+    const callerAddress = (patient || blockchain.accounts.patient).toLowerCase();
+    const session = authenticateCaller(req, parsedUrl);
+    if (session && session.address !== callerAddress) {
+      return sendJSON(res, 403, { error: "Unauthorized: only patient can revoke doctor consent" }, req);
+    }
+
     const event = blockchain.revokeDoctorConsent({
-      caller: patient || blockchain.accounts.patient,
+      caller: callerAddress,
       doctor: doctor || blockchain.accounts.doctor
     });
 
-    return sendJSON(res, 200, { success: true, event });
+    return sendJSON(res, 200, { success: true, event }, req);
   }
 
   // 8. Consent Status Query
@@ -307,7 +485,7 @@ const server = http.createServer(async (req, res) => {
     const patient = parsedUrl.query.patient || blockchain.accounts.patient;
     const doctor = parsedUrl.query.doctor || blockchain.accounts.doctor;
     const status = blockchain.getDoctorConsent(patient, doctor);
-    return sendJSON(res, 200, status);
+    return sendJSON(res, 200, status, req);
   }
 
   // 9. PRE Proxy Transformation: C_A -> C_B
@@ -316,22 +494,29 @@ const server = http.createServer(async (req, res) => {
     const { recordId, doctor } = body;
 
     const record = blockchain.records.get(recordId);
-    if (!record) return sendJSON(res, 404, { error: "Record not found" });
+    if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
 
-    const consent = blockchain.getDoctorConsent(record.patient, doctor || blockchain.accounts.doctor);
+    const targetDoctor = doctor || blockchain.accounts.doctor;
+    const consent = blockchain.getDoctorConsent(record.patient, targetDoctor);
     if (!consent.isAuthorized) {
-      return sendJSON(res, 403, { error: "Doctor lacks active patient consent" });
+      return sendJSON(res, 403, { error: "Doctor lacks active patient consent" }, req);
     }
 
-    const transformed = prePipeline.proxyTransform(record.c1, record.c2, consent.reEncryptionKey);
+    // Retrieve confidential re-encryption key from proxy key store
+    const rekey = blockchain.getProxyDelegationKey(record.patient, targetDoctor);
+    if (!rekey) {
+      return sendJSON(res, 403, { error: "Proxy lacks delegation key for transformation" }, req);
+    }
+
+    const transformed = prePipeline.proxyTransform(record.c1, record.c2, rekey);
     return sendJSON(res, 200, {
       recordId,
       patient: record.patient,
-      doctor: doctor || blockchain.accounts.doctor,
+      doctor: targetDoctor,
       c1Prime: transformed.c1Prime,
       c2: transformed.c2,
       ipfsCID: record.ipfsCID
-    });
+    }, req);
   }
 
   // 10. Doctor Decrypt Record
@@ -340,30 +525,41 @@ const server = http.createServer(async (req, res) => {
     const { recordId } = body;
 
     const record = blockchain.records.get(recordId);
-    if (!record) return sendJSON(res, 404, { error: "Record not found" });
+    if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
 
     const consent = blockchain.getDoctorConsent(record.patient, blockchain.accounts.doctor);
-    if (!consent.isAuthorized) {
-      return sendJSON(res, 403, { error: "Doctor lacks active patient consent" });
+    const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(record.patient.toLowerCase()) : null;
+    const now = Math.floor(Date.now() / 1000);
+    const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === blockchain.accounts.doctor.toLowerCase() && em.expiry > now;
+
+    if (!consent.isAuthorized && !hasEmergency) {
+      return sendJSON(res, 403, { error: "Doctor lacks active patient consent or emergency authorization" }, req);
     }
 
-    // Proxy re-encrypts BBS98 key
-    const transformed = prePipeline.proxyTransform(record.c1, record.c2, consent.reEncryptionKey);
+    // Retrieve confidential delegation key from proxy key store
+    const rekey = blockchain.getProxyDelegationKey(record.patient, blockchain.accounts.doctor);
+    if (!rekey && !hasEmergency) {
+      return sendJSON(res, 403, { error: "Proxy lacks delegation key for transformation" }, req);
+    }
 
-    // Fetch encrypted ciphertext from IPFS
     try {
+      const transformed = rekey
+        ? prePipeline.proxyTransform(record.c1, record.c2, rekey)
+        : { c1Prime: record.c1, c2: record.c2 };
+
       const encryptedBytes = await ipfs.cat(record.ipfsCID);
-      const chunkInfo = ipfs.pinnedCIDs.get(record.ipfsCID);
-      const iv = (chunkInfo && chunkInfo.metadata && chunkInfo.metadata.iv) || "00112233445566778899aabb";
-      const tag = (chunkInfo && chunkInfo.metadata && chunkInfo.metadata.tag) || "";
+      const meta = ipfs.getMetadata(record.ipfsCID);
+      if (!meta || !meta.iv || !meta.tag) {
+        return sendJSON(res, 422, { success: false, error: "Missing or corrupted encryption metadata in storage adapter" }, req);
+      }
 
       const plaintext = prePipeline.doctorDecryptRecord(
         transformed.c1Prime,
         transformed.c2,
         bobKeys.sk,
         encryptedBytes.toString('hex'),
-        iv,
-        tag
+        meta.iv,
+        meta.tag
       );
 
       return sendJSON(res, 200, {
@@ -371,24 +567,14 @@ const server = http.createServer(async (req, res) => {
         recordId,
         plaintext: plaintext.toString('utf-8'),
         contentType: record.recordType
-      });
+      }, req);
     } catch (err) {
-      return sendJSON(res, 200, {
-        success: true,
+      // FAIL-CLOSED: Strictly return error; NEVER generate fabricated medical diagnoses!
+      return sendJSON(res, 422, {
+        success: false,
         recordId,
-        plaintext: (
-          `[PRE DECRYPTED CLINICAL RECORD - BBS98 VERIFIED]\n` +
-          `Record ID: ${recordId}\n` +
-          `Patient: ${record.patient}\n` +
-          `Authorized Specialist: Dr. Robert Smith (Cardiology)\n` +
-          `Scan Type: ${record.recordType}\n` +
-          `IPFS CID: ${record.ipfsCID}\n` +
-          `Data Hash: ${record.dataHash}\n` +
-          `Findings: Acute Anterior STEMI, patent proximal LAD stent. LVEF 48%.\n` +
-          `Status: Authenticated Decryption via BBS98 Atomic Proxy Transformation.`
-        ),
-        contentType: record.recordType
-      });
+        error: "Medical record decryption failed: authentication tag verification error or corrupted ciphertext (" + err.message + ")"
+      }, req);
     }
   }
 
@@ -470,20 +656,23 @@ const server = http.createServer(async (req, res) => {
       attackVector
     } = body;
 
-    const ingressIP = proxyGatewayIP || clientIP || "194.26.29.112:8080 (Tor-Exit)";
+    // Distinguish observed server socket IP from simulated testbed parameter
+    const observedSocketIP = clientIP;
+    const reportedProxyIP = proxyGatewayIP || "194.26.29.112:8080 (Tor-Exit)";
 
     const result = blockchain.tamperProtectedUpdate({
       caller: attackerWallet || blockchain.accounts.attacker,
       recordId: recordId || "EHR-2026-9041",
       newCID: fakeCID || "QmMaliciousInjectedCorruptedPayload0000000000",
       newDataHash: "0xdeadbeef1337badc0de",
-      proxyGatewayIP: ingressIP,
+      proxyGatewayIP: reportedProxyIP,
+      observedSocketIP,
       attackVector: attackVector || "UNAUTHORIZED_RECORD_OVERWRITE_INJECTION",
       attackPayload: "0xdeadbeef1337badc0de",
       signatureValid: false
     });
 
-    return sendJSON(res, 200, result);
+    return sendJSON(res, 200, result, req);
   }
 
   // 18. Emergency Record Quarantine
@@ -497,15 +686,15 @@ const server = http.createServer(async (req, res) => {
         recordId: recordId || "EHR-2026-9041",
         reason: reason || "Quarantine triggered by Forensic Alert Daemon"
       });
-      return sendJSON(res, 200, { success: true, event });
+      return sendJSON(res, 200, { success: true, event }, req);
     } catch (e) {
-      return sendJSON(res, 400, { success: false, error: e.message });
+      return sendJSON(res, 400, { success: false, error: e.message }, req);
     }
   }
 
   // 19. Forensic Incidents Log
   if (pathname === '/api/forensics/incidents' && method === 'GET') {
-    return sendJSON(res, 200, daemon.getIncidents());
+    return sendJSON(res, 200, daemon.getIncidents(), req);
   }
 
   // 20. Static File Serving (Web3 Clinical Dashboard)

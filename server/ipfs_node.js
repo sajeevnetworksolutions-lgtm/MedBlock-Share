@@ -52,6 +52,30 @@ class IPFSNode {
       fs.mkdirSync(this.storageDir, { recursive: true });
     }
     this.pinnedCIDs = new Map();
+    this.loadMetadataFromDisk();
+  }
+
+  /**
+   * Reloads persistent metadata from disk on startup to ensure restart-resilience.
+   */
+  loadMetadataFromDisk() {
+    try {
+      const files = fs.readdirSync(this.storageDir);
+      for (const file of files) {
+        if (file.endsWith('.meta.json')) {
+          const cid = file.slice(0, -10);
+          try {
+            const raw = fs.readFileSync(path.join(this.storageDir, file), 'utf8');
+            const record = JSON.parse(raw);
+            this.pinnedCIDs.set(cid, record);
+          } catch (e) {
+            console.error(`[IPFS] Warning: Failed to parse metadata file ${file}:`, e.message);
+          }
+        }
+      }
+    } catch (e) {
+      console.error("[IPFS] Warning: Could not scan storage directory for metadata:", e.message);
+    }
   }
 
   /**
@@ -64,12 +88,14 @@ class IPFSNode {
   }
 
   /**
-   * Adds and pins encrypted chunk to IPFS
+   * Adds and pins encrypted chunk to IPFS with persistent on-disk metadata
    */
   async add(buffer, metadata = {}) {
     const cid = this.computeCID(buffer);
-    const filePath = path.join(this.storageDir, `${cid}.dat`);
-    fs.writeFileSync(filePath, buffer);
+    const dataPath = path.join(this.storageDir, `${cid}.dat`);
+    const metaPath = path.join(this.storageDir, `${cid}.meta.json`);
+
+    fs.writeFileSync(dataPath, buffer);
 
     const record = {
       cid,
@@ -79,27 +105,55 @@ class IPFSNode {
       metadata
     };
 
+    fs.writeFileSync(metaPath, JSON.stringify(record, null, 2), 'utf8');
     this.pinnedCIDs.set(cid, record);
     return record;
   }
 
   /**
-   * Retrieves content by CID
+   * Retrieves content by CID with multihash integrity verification
    */
   async cat(cid) {
-    const filePath = path.join(this.storageDir, `${cid}.dat`);
-    if (!fs.existsSync(filePath)) {
+    const dataPath = path.join(this.storageDir, `${cid}.dat`);
+    if (!fs.existsSync(dataPath)) {
       throw new Error(`IPFS CID not found: ${cid}`);
     }
-    return fs.readFileSync(filePath);
+    const data = fs.readFileSync(dataPath);
+    // Strict integrity verification against CIDv0 multihash
+    const computedCID = this.computeCID(data);
+    if (computedCID !== cid) {
+      throw new Error(`IPFS integrity verification failure: computed CID ${computedCID} does not match requested ${cid}`);
+    }
+    return data;
+  }
+
+  /**
+   * Retrieves persisted metadata for CID
+   */
+  getMetadata(cid) {
+    if (this.pinnedCIDs.has(cid)) {
+      return this.pinnedCIDs.get(cid).metadata || {};
+    }
+    const metaPath = path.join(this.storageDir, `${cid}.meta.json`);
+    if (fs.existsSync(metaPath)) {
+      try {
+        const raw = fs.readFileSync(metaPath, 'utf8');
+        const record = JSON.parse(raw);
+        this.pinnedCIDs.set(cid, record);
+        return record.metadata || {};
+      } catch (e) {
+        throw new Error(`Corrupted storage metadata for CID: ${cid}`);
+      }
+    }
+    throw new Error(`Missing storage metadata for CID: ${cid}`);
   }
 
   /**
    * Check if CID is pinned
    */
   isPinned(cid) {
-    const filePath = path.join(this.storageDir, `${cid}.dat`);
-    return fs.existsSync(filePath);
+    const dataPath = path.join(this.storageDir, `${cid}.dat`);
+    return fs.existsSync(dataPath);
   }
 }
 

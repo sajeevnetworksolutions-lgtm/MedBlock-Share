@@ -172,6 +172,22 @@ This document details every specific correction made, contrasting the initial cl
 
 ---
 
+### 10. On-Chain Key Commitment, Wallet Authentication & Persistent Metadata
+
+* **Initial Implementation Issues:**
+  1. Smart contracts accepted a raw string parameter `reEncryptionKey` in `grantDoctorConsent`, risking on-chain exposure of delegation material.
+  2. The doctor decryption API returned a hardcoded synthetic STEMI diagnosis if decryption failed.
+  3. Storage chunk metadata was kept exclusively in an in-memory Map, losing cryptographic IVs and authentication tags on server restart.
+  4. Endpoints lacked cryptographic authentication and replay protection.
+* **Corrected Architecture & Implementation:**
+  1. **Cryptographic Commitment (`delegationHash`):** `MedBlockRegistry.sol` now stores `string delegationHash` (e.g. `keccak256(rk_{A \to B})`), and `getDoctorConsent` returns only the hash commitment and expiration. Raw re-encryption keys are managed strictly within the private proxy enclave off-chain.
+  2. **Fail-Closed Error Handling:** Completely eliminated synthetic clinical fallbacks. Unauthenticated or invalid decryption attempts strictly fail closed with HTTP 422.
+  3. **Persistent Metadata:** `server/ipfs_node.js` writes `${cid}.meta.json` alongside `${cid}.dat` to disk and restores all chunk metadata on server startup.
+  4. **EIP-191 Wallet Authentication:** Integrated challenge-response signature verification (`/api/auth/nonce`, `/api/auth/login`) with single-use nonces and 2-hour session tokens.
+  5. **Emergency SOS On-Chain Access:** Verified that `dispatchEmergencySOS` activates `activeEmergencyAccess` in the smart contract and engine, allowing responding physicians temporary emergency access that is revoked upon quarantine or resolution.
+
+---
+
 ## Conclusion of Audit
 
-With these nine comprehensive scientific corrections enacted, every equation, claim, algorithm, and benchmark in the MedBlock-Share repository is verifiable, reproducible, and compliant with peer-reviewed academic standards.
+With these ten comprehensive scientific corrections enacted, every equation, claim, algorithm, and benchmark in the MedBlock-Share repository is verifiable, reproducible, and compliant with peer-reviewed academic standards.

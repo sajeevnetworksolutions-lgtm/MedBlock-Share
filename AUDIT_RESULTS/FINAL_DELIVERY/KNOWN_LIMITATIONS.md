@@ -22,7 +22,7 @@ A hallmark of rigorous scientific engineering is the transparent disclosure of t
   Because computing the modular inverse in $\mathbb{Z}_q^*$ is computationally trivial using the Extended Euclidean Algorithm, any party who learns $rk_{A \to B}$ can compute:
   $$rk_{B \to A} = (rk_{A \to B})^{-1} \pmod q = sk_A \cdot (sk_B)^{-1} \pmod q$$
   Consequently, basic BBS98 delegation is **bidirectional**. Delegating access from Alice to Bob algebraically permits delegation from Bob to Alice if the re-encryption key is exposed.
-* **Mitigation in MedBlock-Share:** Re-encryption keys are never stored on-chain; they are transmitted securely over TLS to an access-controlled proxy and purged upon access revocation.
+* **Mitigation in MedBlock-Share:** Re-encryption keys are never stored on-chain. On-chain, `MedBlockRegistry.sol` stores only the cryptographic commitment `delegationHash = keccak256(rk_{A \to B})`. The raw delegation key is held in private proxy enclave memory and purged upon access revocation. Contract getters return `(bool isAuthorized, string memory delegationHash, uint256 expiry)` and no contract method returns raw delegation keys.
 * **Production Recommendation:** Future iterations deployed in untrusted, multi-tenant cloud environments should migrate to **unidirectional pairing-based PRE** (e.g., AFGH05) or **threshold lattice-based PRE** (e.g., Umbral), where re-encryption keys are non-invertible.
 
 ### 2.2 Delegatee-Proxy Collusion Vulnerability

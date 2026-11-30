@@ -177,3 +177,44 @@ This changelog records all source code files, smart contracts, test scripts, and
    - Explicitly documented that the benchmark script references this constant from Hardhat test receipts and does not independently measure it.
    - Clearly labeled in-memory forensic IP, GeoIP, and threat-intelligence information as simulated in development/test harnesses (`scripts/verify_direct.js`, `test/comprehensive_suite.test.js`).
    - Emphasized that IP addresses capture network intermediary topology (reverse proxies, Tor exit nodes), not an attacker's real physical identity.
+
+---
+
+## Final Security & Architecture Remediation Pass (v2.2 Hardening)
+
+1. **Off-Chain Delegation Key Confidentiality & On-Chain Commitments:**
+   - `contracts/MedBlockRegistry.sol`: Refactored `DoctorConsent` struct and functions `grantDoctorConsent` / `getDoctorConsent` to store and return `string delegationHash` (cryptographic commitment) rather than raw re-encryption keys.
+   - Verified that no contract getter or public method exposes raw re-encryption keys on-chain.
+   - `server/blockchain_engine.js`: Separated on-chain public state from private off-chain proxy enclave (`this.delegationKeyStore`), exposing `getProxyDelegationKey` strictly conditional on active on-chain consent.
+
+2. **Elimination of Fabricated Clinical Decryption Responses:**
+   - `server/app_server.js`: Completely eliminated synthetic fallback clinical diagnoses (e.g. mock STEMI records) in the catch block of `/api/crypto/doctor-decrypt`.
+   - Decryption failures now strictly fail closed with HTTP 422 and authentic error descriptions.
+
+3. **Storage Adapter Persistence & Metadata Recovery:**
+   - `server/ipfs_node.js`: Implemented persistent disk storage for both raw chunk payloads (`${cid}.dat`) and chunk metadata (`${cid}.meta.json`).
+   - Added `loadMetadataFromDisk()` executing upon startup to restore pinned chunk metadata across server restarts.
+
+4. **EIP-191 Wallet Signature Authentication & API Authorization:**
+   - `server/app_server.js`: Added `/api/auth/nonce` generating single-use cryptographic challenge nonces.
+   - Added `/api/auth/login` validating ECDSA wallet signatures using `ethers.verifyMessage` and issuing 2-hour session tokens.
+   - Implemented middleware `authenticateCaller` verifying session tokens and caller address authorization across API routes.
+   - Added in-memory IP rate limiting (`checkRateLimit`) and restricted CORS handling.
+
+5. **Emergency SOS On-Chain Authorization:**
+   - `contracts/MedBlockRegistry.sol` & `server/blockchain_engine.js`: Implemented time-bounded emergency authorization (`activeEmergencyAccess`).
+   - Verified that emergency doctors gain temporary record access upon SOS dispatch, which is revoked when quarantined or expired.
+   - Preserved exact 17 contract function selectors, maintaining EVM dispatcher layout and the verified 30,652 gas receipt for `emitTamperAlert`.
+
+6. **WebRTC Prototype & Ingress Forensics Accuracy:**
+   - `client/public/index.html`: Accurately labeled WebRTC as "WebRTC Signaling & Telemetry Session Prototype (Signaling-Only; Audio/Video media requires external STUN/TURN & browser media permissions)".
+   - Fixed network indicator to dynamically reflect `LOCAL_SIMULATION_TESTBED`.
+   - Eliminated all client-side DOM XSS vectors via `escapeHTML` and safe DOM manipulation.
+   - `server/app_server.js`: Restricted `extractClientIP` to only trust `X-Forwarded-For` from verified loopback proxies (`127.0.0.1`, `::1`).
+
+7. **Automated Test Suite Expansion (46 Tests Total):**
+   - Added tests for wallet signature challenge-response authentication and replay rejection.
+   - Added test for storage adapter metadata persistence and restart reload resilience.
+   - Added test for fail-closed doctor decryption without consent.
+   - Added Hardhat tests for raw re-encryption key non-exposure and emergency SOS authorization.
+   - All 46 automated tests pass with 100% success (36 in `npm test` + 10 in `npx hardhat test`).

@@ -38,7 +38,15 @@ contract MedBlockRegistry {
     struct DoctorConsent {
         bool granted;
         uint256 expiry;
-        string reEncryptionKey; // BBS98 rk_{A -> B}
+        string delegationHash; // SHA-256 / Keccak256 commitment of delegation - raw key is NEVER stored on-chain!
+    }
+
+    struct EmergencyAccess {
+        bool active;
+        address authorizedDoctor;
+        uint256 expiry;
+        string reason;
+        uint256 timestamp;
     }
 
     struct EmergencySOS {
@@ -69,6 +77,7 @@ contract MedBlockRegistry {
     mapping(address => string[]) private patientRecordIds;
     mapping(address => mapping(address => DoctorConsent)) private consentMatrix; // patient => doctor => consent
     mapping(address => address[]) private patientDoctors;
+    mapping(address => EmergencyAccess) private activeEmergencyAccess; // patient => emergency authorization
     mapping(string => uint256) public recordTamperCount;
     TamperAudit[] public tamperAuditLog;
 
@@ -191,12 +200,14 @@ contract MedBlockRegistry {
     }
 
     /**
-     * @notice Grant consent to a doctor and store the PRE re-encryption key rk_{A -> B}.
+     * @notice Grant consent to a doctor and store the PRE delegation hash.
+     *         SECURITY: The raw re-encryption key rk_{A -> B} is NEVER written to the blockchain!
+     *         Only the cryptographic commitment (delegationHash) and expiry are recorded.
      */
     function grantDoctorConsent(
         address doctor,
         uint256 expiry,
-        string calldata reEncryptionKey
+        string calldata delegationHash
     ) external {
         require(doctor != address(0), "Invalid doctor address");
         require(doctor != msg.sender, "Cannot consent self");
@@ -205,7 +216,7 @@ contract MedBlockRegistry {
         consentMatrix[msg.sender][doctor] = DoctorConsent({
             granted: true,
             expiry: expiry,
-            reEncryptionKey: reEncryptionKey
+            delegationHash: delegationHash
         });
 
         patientDoctors[msg.sender].push(doctor);
@@ -216,30 +227,28 @@ contract MedBlockRegistry {
      * @notice Revoke consent previously granted to a doctor.
      */
     function revokeDoctorConsent(address doctor) external {
-        consentMatrix[msg.sender][doctor].granted = false;
-        consentMatrix[msg.sender][doctor].expiry = 0;
-        consentMatrix[msg.sender][doctor].reEncryptionKey = "";
-
+        delete consentMatrix[msg.sender][doctor];
         emit ConsentRevoked(msg.sender, doctor, block.timestamp);
     }
 
     /**
-     * @notice Verify doctor consent status and retrieve BBS98 PRE re-key.
+     * @notice Verify doctor consent status and retrieve BBS98 delegation hash.
+     *         SECURITY: Raw re-encryption key is never returned; confidential material remains off-chain.
      */
     function getDoctorConsent(address patient, address doctor)
         external
         view
-        returns (bool isAuthorized, string memory reEncryptionKey, uint256 expiry)
+        returns (bool isAuthorized, string memory delegationHash, uint256 expiry)
     {
         DoctorConsent memory c = consentMatrix[patient][doctor];
         if (c.granted && c.expiry > block.timestamp) {
-            return (true, c.reEncryptionKey, c.expiry);
+            return (true, c.delegationHash, c.expiry);
         }
         return (false, "", 0);
     }
 
     /**
-     * @notice Retrieve record metadata for authorized callers (owner or consented doctor).
+     * @notice Retrieve record metadata for authorized callers (owner, consented doctor, or emergency doctor).
      */
     function getRecord(string calldata recordId)
         external
@@ -259,10 +268,13 @@ contract MedBlockRegistry {
         if (r.patient == address(0)) revert RecordNotFound(recordId);
         if (r.isFrozen) revert RecordIsQuarantined(recordId);
 
-        // Access control check: caller must be patient or authorized doctor
+        // Access control check: caller must be patient, consented doctor, or emergency authorized doctor
         if (r.patient != msg.sender) {
             DoctorConsent memory c = consentMatrix[r.patient][msg.sender];
-            if (!c.granted || c.expiry <= block.timestamp) {
+            bool hasConsent = c.granted && c.expiry > block.timestamp;
+            EmergencyAccess memory em = activeEmergencyAccess[r.patient];
+            bool hasEmergency = em.active && em.authorizedDoctor == msg.sender && em.expiry > block.timestamp;
+            if (!hasConsent && !hasEmergency) {
                 revert ConsentExpiredOrMissing(r.patient, msg.sender);
             }
         }
@@ -280,7 +292,7 @@ contract MedBlockRegistry {
     }
 
     /**
-     * @notice Objective 3: 1-Click Patient Emergency Risk SOS dispatch.
+     * @notice Objective 3: 1-Click Patient Emergency Risk SOS dispatch with time-bounded authorization.
      */
     function dispatchEmergencySOS(
         address doctor,
@@ -289,6 +301,14 @@ contract MedBlockRegistry {
         string calldata acuteSeverity
     ) external {
         require(doctor != address(0), "Invalid doctor address");
+
+        activeEmergencyAccess[msg.sender] = EmergencyAccess({
+            active: true,
+            authorizedDoctor: doctor,
+            expiry: block.timestamp + 3600,
+            reason: acuteSeverity,
+            timestamp: block.timestamp
+        });
 
         emit EmergencySOSTriggered(
             msg.sender,

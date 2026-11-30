@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const EventEmitter = require('events');
 
 class BlockchainEngine extends EventEmitter {
-  constructor() {
+  constructor(options = {}) {
     super();
     this.records = new Map();
     this.consents = new Map(); // `${patient}:${doctor}` => Consent
@@ -16,7 +16,14 @@ class BlockchainEngine extends EventEmitter {
     this.recordTamperCount = new Map();
     this.emergencyAlerts = [];
     this.tamperAuditLog = [];
+    this.activeEmergencyAccess = new Map(); // patient => EmergencyAccess
+    this.delegationKeyStore = new Map(); // Private off-chain proxy key store (NOT on-chain storage)
     this.blockNumber = 18459201;
+
+    this.rpcUrl = options.rpcUrl || process.env.RPC_URL || null;
+    this.contractAddress = options.contractAddress || process.env.CONTRACT_ADDRESS || null;
+    this.isContractConnected = false;
+    this.executionMode = "LOCAL_SIMULATION_TESTBED";
 
     // Standard local test accounts
     this.accounts = {
@@ -94,7 +101,7 @@ class BlockchainEngine extends EventEmitter {
     return event;
   }
 
-  grantDoctorConsent({ caller, doctor, expiry, reEncryptionKey }) {
+  grantDoctorConsent({ caller, doctor, expiry, reEncryptionKey, delegationHash }) {
     if (!doctor || doctor.toLowerCase() === caller.toLowerCase()) {
       throw new Error("Invalid doctor address");
     }
@@ -102,21 +109,28 @@ class BlockchainEngine extends EventEmitter {
     const timestamp = Math.floor(Date.now() / 1000);
 
     const key = `${caller.toLowerCase()}:${doctor.toLowerCase()}`;
+    const dHash = delegationHash || (reEncryptionKey ? "0x" + crypto.createHash('sha256').update(reEncryptionKey).digest('hex') : "0x" + "0".repeat(64));
+
     const consent = {
       patient: caller,
       doctor,
       granted: true,
       expiry: expiry || (timestamp + 86400 * 30),
-      reEncryptionKey,
+      delegationHash: dHash,
       timestamp
     };
 
     this.consents.set(key, consent);
+    if (reEncryptionKey) {
+      // Secure private key delegation stored in proxy key store, NOT published on-chain
+      this.delegationKeyStore.set(key, reEncryptionKey);
+    }
 
     const event = {
       eventName: "ConsentGranted",
       patient: caller,
       doctor,
+      delegationHash: dHash,
       expiry: consent.expiry,
       timestamp,
       blockNumber: this.blockNumber,
@@ -136,6 +150,8 @@ class BlockchainEngine extends EventEmitter {
     if (this.consents.has(key)) {
       this.consents.delete(key);
     }
+    // Delete delegation key from proxy store upon revocation
+    this.delegationKeyStore.delete(key);
 
     const event = {
       eventName: "ConsentRevoked",
@@ -156,9 +172,22 @@ class BlockchainEngine extends EventEmitter {
     const consent = this.consents.get(key);
     const now = Math.floor(Date.now() / 1000);
     if (consent && consent.granted && consent.expiry > now) {
-      return { isAuthorized: true, reEncryptionKey: consent.reEncryptionKey, expiry: consent.expiry };
+      // SECURITY: Public consent check returns authorization status and commitment hash; NEVER returns raw reEncryptionKey!
+      return { isAuthorized: true, delegationHash: consent.delegationHash, expiry: consent.expiry };
     }
-    return { isAuthorized: false, reEncryptionKey: null, expiry: 0 };
+    return { isAuthorized: false, delegationHash: null, expiry: 0 };
+  }
+
+  /**
+   * Internal proxy enclave method: retrieves confidential re-encryption key ONLY when active on-chain consent is verified.
+   */
+  getProxyDelegationKey(patient, doctor) {
+    const consent = this.getDoctorConsent(patient, doctor);
+    if (!consent.isAuthorized) {
+      return null;
+    }
+    const key = `${patient.toLowerCase()}:${doctor.toLowerCase()}`;
+    return this.delegationKeyStore.get(key) || null;
   }
 
   getRecord(recordId, caller) {
@@ -171,8 +200,12 @@ class BlockchainEngine extends EventEmitter {
 
     if (callerLower !== patientLower) {
       const consent = this.getDoctorConsent(record.patient, caller);
-      if (!consent.isAuthorized) {
-        throw new Error(`Unauthorized: Doctor ${caller} lacks active consent from Patient ${record.patient}`);
+      const em = this.activeEmergencyAccess.get(patientLower);
+      const now = Math.floor(Date.now() / 1000);
+      const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === callerLower && em.expiry > now;
+
+      if (!consent.isAuthorized && !hasEmergency) {
+        throw new Error(`Unauthorized: Doctor ${caller} lacks active consent or emergency authorization from Patient ${record.patient}`);
       }
     }
 
@@ -182,6 +215,16 @@ class BlockchainEngine extends EventEmitter {
   dispatchEmergencySOS({ patient, doctor, telemetryCID, vitalsHash, acuteSeverity, telemetryData }) {
     this.blockNumber++;
     const timestamp = Math.floor(Date.now() / 1000);
+
+    // Record time-bounded emergency authorization in engine state
+    this.activeEmergencyAccess.set(patient.toLowerCase(), {
+      active: true,
+      authorizedDoctor: doctor,
+      expiry: timestamp + 3600,
+      reason: acuteSeverity || "CRITICAL_ACUTE_CORONARY_RISK",
+      timestamp
+    });
+
     const alert = {
       alertId: "SOS-" + crypto.randomBytes(4).toString('hex').toUpperCase(),
       eventName: "EmergencySOSTriggered",
@@ -326,6 +369,7 @@ class BlockchainEngine extends EventEmitter {
     }
 
     record.isFrozen = true;
+    this.activeEmergencyAccess.delete(record.patient.toLowerCase());
     const event = {
       eventName: "RecordQuarantined",
       recordId,

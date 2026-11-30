@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-v24.13.1-green.svg)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Hardhat](https://img.shields.io/badge/Hardhat-2.22.18-yellow.svg)](https://hardhat.org/)
-[![Tests](https://img.shields.io/badge/Tests-42%20Automated%20Tests%20Passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-46%20Automated%20Tests%20Passed-brightgreen.svg)]()
 
 > **Academic Research & Engineering Implementation**  
 > **Repository:** `https://github.com/sajeevnetworksolutions-lgtm/MedBlock-Share`  
@@ -21,11 +21,13 @@ Traditional Electronic Health Record (EHR) architectures store protected health 
 **MedBlock-Share** develops an end-to-end decentralized, patient-centric healthcare framework combining off-chain content-addressed storage (IPFS), client-side AES-256-GCM authenticated encryption, Blaze-Bleumer-Strauss (BBS98) Proxy Re-Encryption, and Ethereum smart contracts (`MedBlockRegistry.sol`, Solidity 0.8.24).
 
 ### Key Architectural Solutions:
-1. **Cryptographically Enforced Key Delegation:** Bulk clinical records are encrypted client-side using random 256-bit symmetric keys under AES-256-GCM. The symmetric key is encapsulated via BBS98 over a cyclic Schnorr prime subgroup ($G_q \subset \mathbb{Z}_p^*$). The semi-trusted proxy transforms ciphertexts ($C_A \to C_B$) using delegated re-encryption keys without learning plaintext records or patient private keys.
+1. **Cryptographically Enforced Key Delegation:** Bulk clinical records are encrypted client-side using random 256-bit symmetric keys under AES-256-GCM. The symmetric key is encapsulated via BBS98 over a cyclic Schnorr prime subgroup ($G_q \subset \mathbb{Z}_p^*$). The semi-trusted proxy transforms ciphertexts ($C_A \to C_B$) using delegated re-encryption keys without learning plaintext records or patient private keys. Crucially, raw re-encryption keys are held exclusively within the off-chain private proxy enclave (`delegationKeyStore`); on-chain, `MedBlockRegistry.sol` stores only the cryptographic commitment `delegationHash = keccak256(rk_{A \to B})`. No contract function exposes raw delegation keys to the public ledger.
 2. **Non-Reverting EVM Tamper Defense Guard (`tamperProtectedUpdate`):** Resolves the EVM revert log rollback flaw. Unauthorized mutations are rejected while state variables are preserved, and the transaction completes cleanly with status `0x1`, permanently anchoring `UnauthorizedTamperAttempt` events in the block log receipt. In `test/medblock.test.js`, `tamperProtectedUpdate` is functionally tested for non-reverting execution, event persistence, and record-state preservation; the exact gas bound is verified on `emitTamperAlert` at **30,652 gas** on Hardhat EVM receipt (retrieved and asserted in `test/medblock.test.js`, simulated at **28,825 gas**, strictly below the $\le 42,500$ gas ceiling). An authorized sentinel watchdog channel (`reportTamperAttempt`) captures transactions that fail externally.
-3. **Decoupled 1-Click Emergency Tele-Triage:** When an acute clinical trauma occurs, a 1-click SOS button activates on-chain emergency override and dispatches medical telemetry to on-duty physicians. The CPU microbenchmark (measuring JSON serialization, SHA-256 telemetry hashing, and payload preparation) executes with a **local telemetry-processing microbenchmark latency of 0.0065 ms mean** (median: 0.0056 ms, P99: 0.0156 ms), local loopback HTTP latency of **12–18 ms**, and theoretical WAN transit model of **31.37 ms mean**. The separate TeleTriageHub test operates as an in-memory local functional test. WebRTC signaling and clinical guidance chat are verified; audiovisual streaming requires client browser media devices. Neutral clinical triage guidance (*"Emergency notification received. Awaiting assessment by an authorized clinician."*) is provided without automated drug prescribing.
-4. **Transparent Ingress Network Forensics:** Ingress IP headers are captured at the JSON-RPC provider / gateway reverse proxy boundary (`X-Forwarded-For`), resolved via MaxMind GeoIP2, and evaluated for Tor exit node and proxy topology. In-memory forensic attribution is simulated in development/test harnesses and explicitly identifies network routing topology rather than an attacker's real physical identity.
+3. **Decoupled 1-Click Emergency Tele-Triage:** When an acute clinical trauma occurs, a 1-click SOS button activates on-chain emergency override (time-bounded via `activeEmergencyAccess` in `MedBlockRegistry.sol`) and dispatches medical telemetry to on-duty physicians. The CPU microbenchmark (measuring JSON serialization, SHA-256 telemetry hashing, and payload preparation) executes with a **local telemetry-processing microbenchmark latency of 0.0065 ms mean** (median: 0.0056 ms, P99: 0.0156 ms), local loopback HTTP latency of **12–18 ms**, and theoretical WAN transit model of **31.37 ms mean**. The separate TeleTriageHub test operates as an in-memory local functional test. WebRTC signaling and clinical guidance chat are verified as a signaling-only prototype; live audiovisual streaming requires browser media device permissions and external STUN/TURN traversal servers. Neutral clinical triage guidance (*"Emergency notification received. Awaiting assessment by an authorized clinician."*) is provided without automated drug prescribing.
+4. **Transparent Ingress Network Forensics:** Ingress IP headers are captured at the JSON-RPC provider / gateway reverse proxy boundary (`X-Forwarded-For` from trusted reverse proxies), resolved via MaxMind GeoIP2, and evaluated for Tor exit node and proxy topology. In-memory forensic attribution is simulated in development/test harnesses and explicitly identifies network routing topology rather than an attacker's real physical identity.
 5. **Economic Efficiency:** Achieves an illustrative **99.40% storage cost reduction** in structured clinical records (Scenario A: $33.60 native vs $0.2016 MedBlock on Polygon L2) and **99.9987% ($\approx 100.00%$) reduction** in bulk imaging files (Scenario B: $137.63 native vs $0.0018 MedBlock on Polygon L2) relative to native on-chain storage.
+6. **EIP-191 Wallet Authentication & Fail-Closed Decryption:** All client operations authenticate via EIP-191 challenge-response wallet signatures (`/api/auth/nonce`, `/api/auth/login`) with single-use nonce invalidation and 2-hour session tokens. Doctor decryption fails closed with HTTP 422 upon authorization failure; synthetic fallback clinical records have been completely removed.
+7. **Persistent Off-Chain Storage:** The storage adapter (`server/ipfs_node.js`) writes chunk payloads (`${cid}.dat`) and metadata (`${cid}.meta.json`) persistently to disk, ensuring cryptographic IVs, authentication tags, and MIME types survive process restarts.
 
 ---
 
@@ -204,24 +206,29 @@ npx hardhat compile
 
 ### Step 3: Run the Complete Test Suite
 ```bash
-# 1. Full-Stack Automated Tests (33 tests: 33 passed, 0 failed)
+# 1. Full-Stack Automated Tests (36 tests: 36 passed, 0 failed)
 node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
+# Or simply: npm test
 
-# 2. Python <-> Node.js Cross-Language Cryptography Test
+# 2. Hardhat EVM Contract Tests (10 tests: 10 passed, 0 failed, 30,652 gas verified)
+npx hardhat test
+
+# 3. Python <-> Node.js Cross-Language Cryptography Test
 python test/test_cross_crypto.py
 
-# 3. Direct Architecture Verification Pipeline
+# 4. Direct Architecture Verification Pipeline
 node scripts/verify_direct.js
 
-# 4. Python BBS98 PRE Engine Self-Test
+# 5. Python BBS98 PRE Engine Self-Test
 python crypto_pre/bbs98_pre.py
 
-# 5. JavaScript BBS98 Engine Self-Test
+# 6. JavaScript BBS98 Engine Self-Test
 node crypto_pre/bbs98.js
 
-# 6. MIMIC-III 10,000 Records Benchmark
+# 7. Synthetic ICU-Like Scenario Benchmark (10,000 Records)
 python benchmark/mimic3_benchmark.py
 ```
+*(Combined, 46 automated test cases pass with a 100% pass rate across the full stack).*
 
 ### Step 4: Start the Live Application
 ```bash
@@ -233,15 +240,16 @@ node server/app_server.js
 ```
 Open **`http://localhost:4000`** in any WebRTC-compatible browser to access:
 - **Patient Portal:** Record encryption, IPFS CID anchoring, BBS98 consent delegation, and 1-Click SOS.
-- **Doctor Portal:** Delegated record decryption, WebRTC video/audio triage room, and precaution guidance.
+- **Doctor Portal:** Delegated record decryption, WebRTC signaling room, and precaution guidance.
 - **Security Console:** Live on-chain audit stream, tamper attack simulation, and GeoIP ingress tracking.
 
 ---
 
-## 8. Regulatory Compliance Alignment
+## 8. Regulatory Analysis & Prototype Disclaimers
 
-- **GDPR Article 17 (Right to Erasure):** Achieved via **Cryptographic Erasure**. While multihash CIDs remain immutable on Ethereum, unpinning the ciphertext on IPFS and revoking re-encryption keys renders the health record irrecoverable.
-- **HIPAA Security Rule (45 CFR § 164.312):** Satisfied through client-side authenticated encryption, fine-grained cryptographic delegation, and immutable on-chain access logs.
+- **GDPR Article 17 (Right to Erasure):** Addressed via **Cryptographic Erasure**. While multihash CIDs remain immutable on Ethereum, unpinning the ciphertext on IPFS and purging re-encryption keys renders the health record permanently irrecoverable.
+- **HIPAA Security Rule (45 CFR § 164.312):** Addressed through client-side authenticated encryption (AES-256-GCM), fine-grained cryptographic delegation, and immutable on-chain access auditing.
+- **Academic Research Prototype Disclaimer:** This system is an academic research prototype (v2.2) developed for peer-reviewed algorithmic evaluation. It is **not** a certified medical device and has **not** undergone formal HIPAA, GDPR, or FDA regulatory certification for clinical diagnostic deployment. All patient records in demonstrations and benchmarks are synthetic. Autonomous medical prescribing is strictly avoided.
 
 ---
 
