@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light only">
   <title>MedBlock-Share: Decentralized Patient-Centric EHR & Tele-Triage</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -10,23 +11,25 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script>
     tailwind.config = {
-      darkMode: 'class',
       theme: {
         extend: {
           colors: {
-            medPrimary: '#06b6d4',
-            medDark: '#0b1120',
-            medCard: '#131e36',
-            medEmergency: '#ef4444'
+            medPrimary: '#0891b2',
+            medSurface: '#ffffff',
+            medBg: '#f8fafc',
+            medEmergency: '#dc2626'
           }
         }
       }
     }
   </script>
   <style>
+    :root {
+      color-scheme: light only;
+    }
     @keyframes pulse-emergency {
-      0%, 100% { transform: scale(1); box-shadow: 0 0 25px rgba(239, 68, 68, 0.7); }
-      50% { transform: scale(1.05); box-shadow: 0 0 45px rgba(239, 68, 68, 1); }
+      0%, 100% { transform: scale(1); box-shadow: 0 0 18px rgba(220, 38, 38, 0.35); }
+      50% { transform: scale(1.03); box-shadow: 0 0 28px rgba(220, 38, 38, 0.6); }
     }
     .animate-pulse-emergency {
       animation: pulse-emergency 1.6s infinite;
@@ -39,56 +42,57 @@
     @keyframes ecg-draw {
       to { stroke-dashoffset: 0; }
     }
-    body {
-      background-color: #0b1120;
-      color: #e2e8f0;
+    html, body {
+      color-scheme: light only;
+      background-color: #f8fafc;
+      color: #0f172a;
       font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden">
+<body class="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-hidden">
 
   <!-- Top Navigation Bar -->
-  <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-50">
+  <header class="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-50 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center space-x-3">
-        <div class="bg-cyan-500/20 text-cyan-400 p-2 rounded-lg border border-cyan-500/30">
+        <div class="bg-cyan-50 text-cyan-600 p-2 rounded-lg border border-cyan-200">
           <i data-lucide="shield-plus" class="w-6 h-6"></i>
         </div>
         <div>
-          <h1 class="text-lg font-bold bg-gradient-to-r from-cyan-400 to-teal-300 bg-clip-text text-transparent">
+          <h1 class="text-lg font-bold bg-gradient-to-r from-cyan-700 to-teal-600 bg-clip-text text-transparent">
             MedBlock-Share
           </h1>
-          <p class="text-xs text-slate-400">Decentralized EHR · Proxy Re-Encryption · Web3 Tele-Triage & Forensics</p>
+          <p class="text-xs text-slate-600">Decentralized EHR · Proxy Re-Encryption · Web3 Tele-Triage & Forensics</p>
         </div>
       </div>
 
       <!-- Navigation Tabs -->
-      <nav class="flex space-x-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700 text-xs font-medium overflow-x-auto max-w-full w-full xl:w-auto">
-        <button onclick="switchTab('patient')" id="tab-patient" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold transition">
+      <nav class="flex space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-medium overflow-x-auto max-w-full w-full xl:w-auto">
+        <button onclick="switchTab('patient')" id="tab-patient" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold shadow-sm transition">
           <i data-lucide="user" class="inline w-3.5 h-3.5 mr-1"></i> Patient Vault
         </button>
-        <button onclick="switchTab('doctor')" id="tab-doctor" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+        <button onclick="switchTab('doctor')" id="tab-doctor" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition">
           <i data-lucide="stethoscope" class="inline w-3.5 h-3.5 mr-1"></i> Doctor Tele-Triage
         </button>
-        <button onclick="switchTab('attacker')" id="tab-attacker" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+        <button onclick="switchTab('attacker')" id="tab-attacker" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition">
           <i data-lucide="skull" class="inline w-3.5 h-3.5 mr-1"></i> Tamper Forensics
         </button>
-        <button onclick="switchTab('benchmark')" id="tab-benchmark" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+        <button onclick="switchTab('benchmark')" id="tab-benchmark" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition">
           <i data-lucide="bar-chart-3" class="inline w-3.5 h-3.5 mr-1"></i> Synthetic ICU Benchmark
         </button>
-        <button onclick="switchTab('viva')" id="tab-viva" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+        <button onclick="switchTab('viva')" id="tab-viva" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition">
           <i data-lucide="award" class="inline w-3.5 h-3.5 mr-1"></i> Viva Defense Q&A
         </button>
       </nav>
 
       <!-- Network & Wallet Indicator -->
       <div class="hidden md:flex items-center space-x-3 text-xs">
-        <div class="flex items-center space-x-2 bg-slate-800/60 px-3 py-1.5 rounded-lg border border-slate-700">
-          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="network-status-label" class="text-slate-300">Local Simulation Testbed</span>
+        <div class="flex items-center space-x-2 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span id="network-status-label" class="text-slate-700 font-medium">Local Simulation Testbed</span>
         </div>
-        <div id="active-wallet-pill" class="bg-cyan-950/60 text-cyan-300 border border-cyan-800/60 px-3 py-1.5 rounded-lg font-mono">
+        <div id="active-wallet-pill" class="bg-cyan-50 text-cyan-800 border border-cyan-200 px-3 py-1.5 rounded-lg font-mono font-medium">
           0x7099...79C8 (Alice)
         </div>
       </div>
@@ -110,116 +114,116 @@
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         <!-- Patient Status Card -->
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200">
               <div class="flex items-center space-x-3">
-                <div class="w-10 h-10 rounded-full bg-cyan-500/20 border border-cyan-500 flex items-center justify-center font-bold text-cyan-400">
+                <div class="w-10 h-10 rounded-full bg-cyan-50 border border-cyan-300 flex items-center justify-center font-bold text-cyan-700">
                   JA
                 </div>
                 <div>
-                  <h3 class="font-bold text-slate-100">Jane Alice Doe</h3>
-                  <p class="text-xs text-slate-400">DOB: 12-Apr-1988 · Age 36 · Female</p>
+                  <h3 class="font-bold text-slate-900">Jane Alice Doe</h3>
+                  <p class="text-xs text-slate-500">DOB: 12-Apr-1988 · Age 36 · Female</p>
                 </div>
               </div>
-              <span class="px-2.5 py-1 text-xs rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 font-medium">
+              <span class="px-2.5 py-1 text-xs rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 font-medium">
                 Active Tele-Care
               </span>
             </div>
 
-            <div class="mt-4 space-y-2 text-xs text-slate-300">
+            <div class="mt-4 space-y-2 text-xs text-slate-700">
               <div class="flex justify-between">
-                <span class="text-slate-400">Assigned Doctor:</span>
-                <span class="font-semibold text-cyan-300">Dr. Bob (Cardiology)</span>
+                <span class="text-slate-500">Assigned Doctor:</span>
+                <span class="font-semibold text-cyan-700">Dr. Bob (Cardiology)</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-slate-400">Doctor Wallet:</span>
-                <span class="font-mono text-slate-400">0x3C44...93BC</span>
+                <span class="text-slate-500">Doctor Wallet:</span>
+                <span class="font-mono text-slate-600">0x3C44...93BC</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-slate-400">PRE Re-Key Status:</span>
-                <span id="patient-consent-status" class="text-amber-400 font-mono">Checking Consent...</span>
+                <span class="text-slate-500">PRE Re-Key Status:</span>
+                <span id="patient-consent-status" class="text-amber-700 font-mono">Checking Consent...</span>
               </div>
               <div class="flex justify-between">
-                <span class="text-slate-400">Consent Expiry:</span>
-                <span class="text-slate-300">30 Days (Renewable)</span>
+                <span class="text-slate-500">Consent Expiry:</span>
+                <span class="text-slate-700">30 Days (Renewable)</span>
               </div>
             </div>
           </div>
 
-          <div class="mt-5 pt-4 border-t border-slate-800 flex space-x-2">
-            <button onclick="grantConsent()" class="flex-1 py-2 px-3 bg-cyan-600/30 hover:bg-cyan-600/50 border border-cyan-500 text-cyan-300 rounded-xl text-xs font-medium transition flex items-center justify-center space-x-1">
+          <div class="mt-5 pt-4 border-t border-slate-200 flex space-x-2">
+            <button onclick="grantConsent()" class="flex-1 py-2 px-3 bg-cyan-50 hover:bg-cyan-100 border border-cyan-300 text-cyan-800 rounded-xl text-xs font-semibold transition flex items-center justify-center space-x-1">
               <i data-lucide="key" class="w-3.5 h-3.5"></i>
               <span>Refresh BBS98 Consent</span>
             </button>
-            <button onclick="revokeConsent()" class="py-2 px-3 bg-red-950/40 hover:bg-red-900/60 border border-red-800 text-red-400 rounded-xl text-xs font-medium transition">
+            <button onclick="revokeConsent()" class="py-2 px-3 bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 rounded-xl text-xs font-semibold transition">
               Revoke
             </button>
           </div>
         </div>
 
         <!-- 1-CLICK EMERGENCY RISK SOS HERO CARD (Objective 3 & Section 6.3) -->
-        <div class="lg:col-span-2 bg-gradient-to-br from-red-950/50 via-slate-900 to-slate-900 border-2 border-red-800/60 rounded-2xl p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between">
+        <div class="lg:col-span-2 bg-gradient-to-br from-rose-50 via-white to-red-50/40 border-2 border-red-200 rounded-2xl p-6 shadow-md relative overflow-hidden flex flex-col justify-between">
           <div class="flex flex-col sm:flex-row justify-between items-start gap-3">
             <div>
-              <div class="inline-flex items-center space-x-2 bg-red-500/20 border border-red-500/40 text-red-400 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
+              <div class="inline-flex items-center space-x-2 bg-red-100 border border-red-300 text-red-700 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
                 <i data-lucide="alert-triangle" class="w-3.5 h-3.5 animate-pulse"></i>
                 <span>Objective 3: Real-Time Tele-Triage (&lt; 380 ms)</span>
               </div>
-              <h2 class="text-xl font-extrabold text-white">1-Click Patient Emergency Risk SOS</h2>
-              <p class="text-xs text-slate-300 max-w-xl mt-1">
+              <h2 class="text-xl font-extrabold text-slate-900">1-Click Patient Emergency Risk SOS</h2>
+              <p class="text-xs text-slate-600 max-w-xl mt-1">
                 Trigger instantaneous encrypted telemetry dispatch to Dr. Bob via Server-Sent Events (SSE) with WebRTC signaling room.
               </p>
             </div>
 
             <!-- Latency KPI Badge -->
             <div class="sm:text-right flex-shrink-0">
-              <span class="text-[10px] uppercase font-bold text-slate-400 block">Signaling Latency</span>
-              <span id="patient-sos-latency" class="text-2xl font-black text-emerald-400 font-mono">-- ms</span>
-              <span class="text-[10px] text-slate-400 block font-mono">Target: &lt; 380 ms</span>
+              <span class="text-[10px] uppercase font-bold text-slate-500 block">Signaling Latency</span>
+              <span id="patient-sos-latency" class="text-2xl font-black text-emerald-600 font-mono">-- ms</span>
+              <span class="text-[10px] text-slate-500 block font-mono">Target: &lt; 380 ms</span>
             </div>
           </div>
 
           <!-- Live Telemetry Vitals Bar -->
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 my-4">
-            <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800">
-              <span class="text-[10px] text-slate-400 block uppercase font-bold">Heart Rate</span>
+            <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+              <span class="text-[10px] text-slate-500 block uppercase font-bold">Heart Rate</span>
               <div class="flex items-baseline space-x-1">
-                <span id="vital-hr" class="text-xl font-bold text-red-400 font-mono">138</span>
-                <span class="text-xs text-slate-400">bpm</span>
+                <span id="vital-hr" class="text-xl font-bold text-red-600 font-mono">138</span>
+                <span class="text-xs text-slate-500">bpm</span>
               </div>
-              <span class="text-[10px] text-red-400 font-medium">Tachycardia Alert</span>
+              <span class="text-[10px] text-red-600 font-medium">Tachycardia Alert</span>
             </div>
-            <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800">
-              <span class="text-[10px] text-slate-400 block uppercase font-bold">Blood Pressure</span>
+            <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+              <span class="text-[10px] text-slate-500 block uppercase font-bold">Blood Pressure</span>
               <div class="flex items-baseline space-x-1">
-                <span id="vital-bp" class="text-lg sm:text-xl font-bold text-orange-400 font-mono">184/112</span>
-                <span class="text-[11px] sm:text-xs text-slate-400">mmHg</span>
+                <span id="vital-bp" class="text-lg sm:text-xl font-bold text-orange-600 font-mono">184/112</span>
+                <span class="text-[11px] sm:text-xs text-slate-500">mmHg</span>
               </div>
-              <span class="text-[10px] text-orange-400 font-medium">Hypertensive Crisis</span>
+              <span class="text-[10px] text-orange-600 font-medium">Hypertensive Crisis</span>
             </div>
-            <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800">
-              <span class="text-[10px] text-slate-400 block uppercase font-bold">SpO2 Oxygen</span>
+            <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+              <span class="text-[10px] text-slate-500 block uppercase font-bold">SpO2 Oxygen</span>
               <div class="flex items-baseline space-x-1">
-                <span id="vital-spo2" class="text-xl font-bold text-amber-400 font-mono">89%</span>
+                <span id="vital-spo2" class="text-xl font-bold text-amber-600 font-mono">89%</span>
               </div>
-              <span class="text-[10px] text-amber-400 font-medium">Hypoxic Warning</span>
+              <span class="text-[10px] text-amber-600 font-medium">Hypoxic Warning</span>
             </div>
-            <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800">
-              <span class="text-[10px] text-slate-400 block uppercase font-bold">ECG Rhythm</span>
-              <div class="text-xs font-bold text-red-400 mt-1">ST-Elevation</div>
-              <span class="text-[10px] text-slate-400">STEMI Waveform</span>
+            <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+              <span class="text-[10px] text-slate-500 block uppercase font-bold">ECG Rhythm</span>
+              <div class="text-xs font-bold text-red-600 mt-1">ST-Elevation</div>
+              <span class="text-[10px] text-slate-500">STEMI Waveform</span>
             </div>
           </div>
 
           <!-- 1-Click Giant SOS Trigger Button -->
           <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-            <div class="text-xs text-slate-400 flex items-center space-x-2">
-              <i data-lucide="lock" class="w-4 h-4 text-cyan-400"></i>
+            <div class="text-xs text-slate-600 flex items-center space-x-2">
+              <i data-lucide="lock" class="w-4 h-4 text-cyan-600"></i>
               <span>Vitals encrypted with AES-256-GCM + Signed via ECDSA</span>
             </div>
 
-            <button onclick="trigger1ClickSOS()" id="sos-btn" class="w-full sm:w-auto px-8 py-3.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-extrabold rounded-2xl shadow-xl animate-pulse-emergency flex items-center justify-center space-x-3 text-base uppercase tracking-wider transition">
+            <button onclick="trigger1ClickSOS()" id="sos-btn" class="w-full sm:w-auto px-8 py-3.5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-extrabold rounded-2xl shadow-lg animate-pulse-emergency flex items-center justify-center space-x-3 text-base uppercase tracking-wider transition">
               <i data-lucide="phone-call" class="w-6 h-6 animate-bounce"></i>
               <span>TRIGGER EMERGENCY SOS</span>
             </button>
@@ -228,13 +232,13 @@
       </div>
 
       <!-- Live WebRTC Call Window (Hidden until SOS triggered) -->
-      <div id="patient-webrtc-box" class="hidden bg-slate-900 border-2 border-cyan-500/50 rounded-2xl p-6 shadow-2xl">
-        <div class="flex flex-wrap justify-between items-center gap-2 pb-4 border-b border-slate-800">
+      <div id="patient-webrtc-box" class="hidden bg-white border-2 border-cyan-300 rounded-2xl p-6 shadow-md">
+        <div class="flex flex-wrap justify-between items-center gap-2 pb-4 border-b border-slate-200">
           <div class="flex items-center space-x-3">
-            <span class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></span>
-            <h3 class="font-bold text-white text-base">WebRTC Tele-Triage Room (<span id="webrtc-call-id" class="font-mono text-cyan-400">CALL-9014</span>)</h3>
+            <span class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
+            <h3 class="font-bold text-slate-900 text-base">WebRTC Tele-Triage Room (<span id="webrtc-call-id" class="font-mono text-cyan-700">CALL-9014</span>)</h3>
           </div>
-          <span class="text-xs bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 px-3 py-1 rounded-full font-medium">
+          <span class="text-xs bg-cyan-50 text-cyan-800 border border-cyan-200 px-3 py-1 rounded-full font-medium">
             Signaling-Only Session Active (Media Requires Permissions & STUN/TURN)
           </span>
         </div>
@@ -242,54 +246,54 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
           <!-- Video Stream Area -->
           <div class="space-y-3">
-            <div class="aspect-video bg-slate-950 rounded-xl border border-slate-800 relative overflow-hidden flex items-center justify-center">
+            <div class="aspect-video bg-slate-100 rounded-xl border border-slate-200 relative overflow-hidden flex items-center justify-center">
               <!-- Simulated Video Frame -->
               <div class="text-center p-4">
-                <i data-lucide="video" class="w-12 h-12 text-cyan-400 mx-auto mb-2 opacity-80"></i>
-                <p class="text-sm font-semibold text-slate-200">Doctor Bob Telemetry & Signal Endpoint</p>
-                <p class="text-xs text-slate-400 font-mono mt-1">WebRTC State: Signaling Connected (Simulated Testbed Frame)</p>
+                <i data-lucide="video" class="w-12 h-12 text-cyan-600 mx-auto mb-2 opacity-80"></i>
+                <p class="text-sm font-semibold text-slate-800">Doctor Bob Telemetry & Signal Endpoint</p>
+                <p class="text-xs text-slate-500 font-mono mt-1">WebRTC State: Signaling Connected (Simulated Testbed Frame)</p>
               </div>
-              <div class="absolute bottom-3 left-3 bg-slate-900/80 px-2.5 py-1 rounded-md text-xs font-mono text-slate-300">
+              <div class="absolute bottom-3 left-3 bg-white/90 border border-slate-200 px-2.5 py-1 rounded-md text-xs font-mono text-slate-700 shadow-sm">
                 Dr. Bob · Specialist Lead
               </div>
               <!-- Small Self-View Inset -->
-              <div class="absolute top-3 right-3 w-28 h-20 bg-slate-800 rounded-lg border border-slate-700 flex items-center justify-center text-[10px] text-slate-400">
+              <div class="absolute top-3 right-3 w-28 h-20 bg-white rounded-lg border border-slate-300 shadow-sm flex items-center justify-center text-[10px] text-slate-600 font-medium">
                 <span>Patient Alice (Self)</span>
               </div>
             </div>
             
             <div class="flex space-x-2">
-              <button id="mic-toggle-btn" onclick="toggleMic()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center space-x-1">
-                <i data-lucide="mic" class="w-4 h-4 text-emerald-400"></i>
+              <button id="mic-toggle-btn" onclick="toggleMic()" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 flex items-center justify-center space-x-1 transition">
+                <i data-lucide="mic" class="w-4 h-4 text-emerald-600"></i>
                 <span id="mic-toggle-label">Mute Mic (Signaling)</span>
               </button>
-              <button id="cam-toggle-btn" onclick="toggleCamera()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center space-x-1">
-                <i data-lucide="camera" class="w-4 h-4 text-cyan-400"></i>
+              <button id="cam-toggle-btn" onclick="toggleCamera()" class="flex-1 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-xs font-medium text-slate-800 flex items-center justify-center space-x-1 transition">
+                <i data-lucide="camera" class="w-4 h-4 text-cyan-600"></i>
                 <span id="cam-toggle-label">Toggle Camera (Signaling)</span>
               </button>
-              <button onclick="endTeleTriageCall()" class="px-4 py-2 bg-red-600/80 hover:bg-red-600 rounded-lg text-xs font-bold text-white">
+              <button onclick="endTeleTriageCall()" class="px-4 py-2 bg-red-600 hover:bg-red-500 rounded-lg text-xs font-bold text-white shadow-sm">
                 End Call
               </button>
             </div>
           </div>
 
           <!-- Doctor Real-Time Precautions & Orders Chat -->
-          <div class="flex flex-col justify-between bg-slate-950 rounded-xl border border-slate-800 p-4 h-[280px]">
+          <div class="flex flex-col justify-between bg-slate-50 rounded-xl border border-slate-200 p-4 h-[280px]">
             <div>
-              <div class="text-xs font-bold text-slate-300 uppercase tracking-wider pb-2 border-b border-slate-800 flex justify-between">
+              <div class="text-xs font-bold text-slate-700 uppercase tracking-wider pb-2 border-b border-slate-200 flex justify-between">
                 <span>Doctor Emergency Precautions Stream</span>
-                <span class="text-emerald-400 font-mono">Push Real-Time</span>
+                <span class="text-emerald-600 font-mono">Push Real-Time</span>
               </div>
               <div id="patient-chat-messages" class="mt-3 space-y-2 overflow-y-auto max-h-[170px] text-xs">
-                <div class="p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-200">
-                  <span class="font-bold text-red-400 block mb-0.5">Dr. Bob (Cardiologist) - 19:18:02</span>
+                <div class="p-2.5 rounded-lg bg-red-50 border border-red-200 text-slate-800">
+                  <span class="font-bold text-red-700 block mb-0.5">Dr. Bob (Cardiologist) - 19:18:02</span>
                   ALERT: Reviewing acute telemetry (HR 138, ST-elevation). Please remain seated with head elevated at 30-45 degrees. Paramedics dispatched to your coordinates.
                 </div>
               </div>
             </div>
 
-            <div class="flex space-x-2 pt-2 border-t border-slate-800">
-              <input id="patient-chat-input" type="text" placeholder="Reply to Dr. Bob..." class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-500">
+            <div class="flex space-x-2 pt-2 border-t border-slate-200">
+              <input id="patient-chat-input" type="text" placeholder="Reply to Dr. Bob..." class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:border-cyan-500">
               <button onclick="sendPatientChat()" class="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded-lg text-xs font-semibold text-white">
                 Send
               </button>
@@ -299,13 +303,13 @@
       </div>
 
       <!-- Medical Record Vault & Upload Section (Objective 1) -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-slate-800 gap-2">
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 border-b border-slate-200 gap-2">
           <div>
-            <h3 class="font-bold text-lg text-white">Decentralized Patient Medical Vault (AES-GCM + IPFS)</h3>
-            <p class="text-xs text-slate-400">Off-chain IPFS CID storage with on-chain cryptographic ownership & consent</p>
+            <h3 class="font-bold text-lg text-slate-900">Decentralized Patient Medical Vault (AES-GCM + IPFS)</h3>
+            <p class="text-xs text-slate-500">Off-chain IPFS CID storage with on-chain cryptographic ownership & consent</p>
           </div>
-          <button onclick="toggleUploadModal()" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded-xl text-xs font-bold text-white flex items-center space-x-1.5 shadow-lg">
+          <button onclick="toggleUploadModal()" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded-xl text-xs font-bold text-white flex items-center space-x-1.5 shadow-sm">
             <i data-lucide="upload" class="w-4 h-4"></i>
             <span>Upload & Encrypt Medical File</span>
           </button>
@@ -313,8 +317,8 @@
 
         <!-- Records Table -->
         <div class="mt-4 overflow-x-auto">
-          <table class="w-full text-left text-xs text-slate-300">
-            <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider font-mono">
+          <table class="w-full text-left text-xs text-slate-700">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] tracking-wider font-mono border-b border-slate-200">
               <tr>
                 <th class="py-3 px-4">Record ID</th>
                 <th class="py-3 px-4">Record Type</th>
@@ -325,7 +329,7 @@
                 <th class="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody id="patient-records-tbody" class="divide-y divide-slate-800/60 font-mono">
+            <tbody id="patient-records-tbody" class="divide-y divide-slate-200 font-mono">
               <!-- Dynamically populated -->
             </tbody>
           </table>
@@ -340,29 +344,29 @@
     <section id="panel-doctor" class="hidden space-y-6">
 
       <!-- Doctor Banner with Emergency Tele-Triage Radar -->
-      <div id="doctor-emergency-radar" class="bg-gradient-to-r from-red-950/80 via-slate-900 to-slate-900 border-2 border-red-600 rounded-2xl p-6 shadow-2xl flex flex-col md:flex-row items-center justify-between gap-4">
-        <div class="flex items-center space-x-4">
-          <div class="w-14 h-14 rounded-full bg-red-600/20 border-2 border-red-500 flex items-center justify-center text-red-400 animate-pulse-emergency">
+      <div id="doctor-emergency-radar" class="bg-gradient-to-r from-red-50 via-white to-rose-50 border-2 border-red-300 rounded-2xl p-6 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex items-start sm:items-center space-x-4 min-w-0 flex-1">
+          <div class="w-14 h-14 flex-shrink-0 rounded-full bg-red-100 border-2 border-red-400 flex items-center justify-center text-red-600 animate-pulse-emergency">
             <i data-lucide="bell-ring" class="w-8 h-8"></i>
           </div>
-          <div>
-            <div class="flex items-center space-x-2">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-500/20 text-red-400 border border-red-500">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-red-100 text-red-700 border border-red-300">
                 CRITICAL INCOMING SOS ALERT
               </span>
-              <span class="text-xs text-slate-400 font-mono">Ward 4 · Bed 12 · Patient Alice</span>
+              <span class="text-xs text-slate-500 font-mono">Ward 4 · Bed 12 · Patient Alice</span>
             </div>
-            <h3 class="text-xl font-black text-white mt-1">Acute STEMI & Hypertensive Telemetry Alert</h3>
-            <p class="text-xs text-slate-300">
-              Vitals: HR <span class="text-red-400 font-bold">138 bpm</span> · BP <span class="text-orange-400 font-bold">184/112</span> · SpO2 <span class="text-amber-400 font-bold">89%</span> · Signaling Latency: <span id="doctor-sos-latency" class="text-emerald-400 font-bold font-mono">0.0065 ms CPU / 31.37 ms WAN</span>
+            <h3 class="text-xl font-black text-slate-900 mt-1">Acute STEMI & Hypertensive Telemetry Alert</h3>
+            <p class="text-xs text-slate-600">
+              Vitals: HR <span class="text-red-600 font-bold">138 bpm</span> · BP <span class="text-orange-600 font-bold">184/112</span> · SpO2 <span class="text-amber-600 font-bold">89%</span> · Signaling Latency: <span id="doctor-sos-latency" class="text-emerald-600 font-bold font-mono">0.0065 ms CPU / 31.37 ms WAN</span>
             </p>
           </div>
         </div>
 
-        <div class="flex space-x-3 w-full md:w-auto">
-          <button onclick="doctorAcceptSOS()" class="flex-1 md:flex-none px-6 py-3 bg-red-600 hover:bg-red-500 text-white font-extrabold rounded-xl shadow-lg flex items-center justify-center space-x-2 text-sm transition animate-bounce">
-            <i data-lucide="video" class="w-5 h-5"></i>
-            <span>ACCEPT & INITIATE TELE-TRIAGE</span>
+        <div class="flex space-x-3 w-full lg:w-auto flex-shrink-0">
+          <button onclick="doctorAcceptSOS()" class="w-full lg:w-auto px-5 py-3 bg-red-600 hover:bg-red-500 text-white font-extrabold rounded-xl shadow-md flex items-center justify-center space-x-2 text-sm transition animate-bounce whitespace-nowrap">
+            <i data-lucide="video" class="w-5 h-5 flex-shrink-0"></i>
+            <span>ACCEPT &amp; INITIATE TELE-TRIAGE</span>
           </button>
         </div>
       </div>
@@ -371,86 +375,86 @@
       <div id="doctor-tele-triage-console" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         <!-- Live Video & Telemetry Stream -->
-        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
-          <div class="flex justify-between items-center pb-3 border-b border-slate-800">
+        <div class="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+          <div class="flex justify-between items-center pb-3 border-b border-slate-200">
             <div class="flex items-center space-x-2">
-              <i data-lucide="activity" class="w-5 h-5 text-red-400"></i>
-              <h3 class="font-bold text-white text-sm">Real-Time Clinical Telemetry & WebRTC Video</h3>
+              <i data-lucide="activity" class="w-5 h-5 text-red-600"></i>
+              <h3 class="font-bold text-slate-900 text-sm">Real-Time Clinical Telemetry & WebRTC Video</h3>
             </div>
-            <span class="text-xs text-slate-400 font-mono">Patient: Jane Alice Doe (0x7099...79C8)</span>
+            <span class="text-xs text-slate-500 font-mono">Patient: Jane Alice Doe (0x7099...79C8)</span>
           </div>
 
           <!-- Video Consultation Panel -->
-          <div class="aspect-video bg-slate-950 rounded-xl border border-slate-800 relative overflow-hidden flex items-center justify-center">
+          <div class="aspect-video bg-slate-100 rounded-xl border border-slate-200 relative overflow-hidden flex items-center justify-center">
             <div class="text-center p-4">
-              <i data-lucide="activity" class="w-12 h-12 text-red-400 mx-auto mb-2 animate-pulse"></i>
-              <p class="text-sm font-semibold text-white">Live Clinical Telemetry & Signaling Session</p>
-              <p class="text-xs text-slate-400 font-mono mt-1">WebRTC State: Signaling Channel Active (Prototype)</p>
+              <i data-lucide="activity" class="w-12 h-12 text-red-600 mx-auto mb-2 animate-pulse"></i>
+              <p class="text-sm font-semibold text-slate-900">Live Clinical Telemetry & Signaling Session</p>
+              <p class="text-xs text-slate-500 font-mono mt-1">WebRTC State: Signaling Channel Active (Prototype)</p>
             </div>
-            <div class="absolute top-3 left-3 bg-red-950/80 border border-red-800 text-red-300 px-2 py-1 rounded text-[10px] font-bold">
+            <div class="absolute top-3 left-3 bg-red-100 border border-red-300 text-red-700 px-2 py-1 rounded text-[10px] font-bold">
               LIVE SOS TELE-TRIAGE
             </div>
           </div>
 
           <!-- Quick Precautions Guidance Bar (Demonstration Only) -->
-          <div class="space-y-2 pt-2 border-t border-slate-800">
-            <span class="text-xs font-bold text-slate-300 uppercase tracking-wider block">Tele-Triage Guidance (Synthetic Demonstration)</span>
+          <div class="space-y-2 pt-2 border-t border-slate-200">
+            <span class="text-xs font-bold text-slate-700 uppercase tracking-wider block">Tele-Triage Guidance (Synthetic Demonstration)</span>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <button onclick="doctorPrescribe('Emergency notification received. Awaiting assessment by an authorized clinician.')" class="p-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left text-xs text-slate-200 transition">
-                <span class="font-bold text-cyan-400 block mb-0.5">📋 Clinical Acknowledgement</span>
+              <button onclick="doctorPrescribe('Emergency notification received. Awaiting assessment by an authorized clinician.')" class="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-left text-xs text-slate-700 transition">
+                <span class="font-bold text-cyan-700 block mb-0.5">📋 Clinical Acknowledgement</span>
                 Awaiting clinician assessment
               </button>
-              <button onclick="doctorPrescribe('Emergency protocol initiated. Keep patient resting in a safe position.')" class="p-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left text-xs text-slate-200 transition">
-                <span class="font-bold text-emerald-400 block mb-0.5">🛡️ Safety Guidance</span>
+              <button onclick="doctorPrescribe('Emergency protocol initiated. Keep patient resting in a safe position.')" class="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-left text-xs text-slate-700 transition">
+                <span class="font-bold text-emerald-700 block mb-0.5">🛡️ Safety Guidance</span>
                 Patient resting protocol
               </button>
-              <button onclick="doctorPrescribe('Clinical telemetry acknowledged. Emergency dispatch notified.')" class="p-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-left text-xs text-slate-200 transition">
-                <span class="font-bold text-amber-400 block mb-0.5">📡 Dispatch Notification</span>
+              <button onclick="doctorPrescribe('Clinical telemetry acknowledged. Emergency dispatch notified.')" class="p-2.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-left text-xs text-slate-700 transition">
+                <span class="font-bold text-amber-700 block mb-0.5">📡 Dispatch Notification</span>
                 Emergency response status
               </button>
             </div>
-            <div id="doctor-guidance-log" class="text-[11px] font-mono text-emerald-400 pt-1"></div>
+            <div id="doctor-guidance-log" class="text-[11px] font-mono text-emerald-700 pt-1"></div>
           </div>
         </div>
 
         <!-- Authorized EHR Decryption with BBS98 PRE (Objective 2) -->
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between">
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-col justify-between">
           <div>
-            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-              <h3 class="font-bold text-white text-sm">BBS98 Proxy Re-Encryption Vault</h3>
-              <span class="text-[10px] bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 px-2 py-0.5 rounded font-mono">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 class="font-bold text-slate-900 text-sm">BBS98 Proxy Re-Encryption Vault</h3>
+              <span class="text-[10px] bg-cyan-50 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded font-mono font-semibold">
                 Doctor Bob
               </span>
             </div>
 
-            <p class="text-xs text-slate-400 mt-2">
-              Re-encrypts patient-encrypted ciphertext C_A to C_B via re-key <span class="font-mono text-cyan-300">rk_{A->B}</span> without proxy ever learning plaintext.
+            <p class="text-xs text-slate-600 mt-2">
+              Re-encrypts patient-encrypted ciphertext C_A to C_B via re-key <span class="font-mono text-cyan-700">rk_{A->B}</span> without proxy ever learning plaintext.
             </p>
 
             <div class="mt-4 space-y-3">
               <div>
-                <label class="text-[10px] text-slate-400 uppercase font-bold block mb-1">Target Patient Record</label>
-                <select id="doctor-record-select" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                <label class="text-[10px] text-slate-500 uppercase font-bold block mb-1">Target Patient Record</label>
+                <select id="doctor-record-select" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900">
                   <option value="EHR-2026-9041">EHR-2026-9041 (Jane Alice Doe - DICOM CT)</option>
                 </select>
               </div>
 
-              <div class="p-3 bg-slate-950 rounded-xl border border-slate-800 text-[11px] font-mono space-y-1">
+              <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] font-mono space-y-1">
                 <div class="flex justify-between">
-                  <span class="text-slate-400">Consent Verified:</span>
-                  <span id="doctor-consent-status" class="text-amber-400 font-bold">Checking...</span>
+                  <span class="text-slate-500">Consent Verified:</span>
+                  <span id="doctor-consent-status" class="text-amber-700 font-bold">Checking...</span>
                 </div>
                 <div class="flex justify-between">
-                  <span class="text-slate-400">Delegation Hash:</span>
-                  <span id="doctor-delegation-hash" class="text-cyan-400 font-mono">None</span>
+                  <span class="text-slate-500">Delegation Hash:</span>
+                  <span id="doctor-delegation-hash" class="text-cyan-700 font-mono">None</span>
                 </div>
                 <div class="flex justify-between">
-                  <span class="text-slate-400">Transformation:</span>
-                  <span class="text-slate-300">C_A -&gt; C_B (~0.24 ms)</span>
+                  <span class="text-slate-500">Transformation:</span>
+                  <span class="text-slate-700">C_A -&gt; C_B (~0.24 ms)</span>
                 </div>
               </div>
 
-              <button onclick="doctorDecryptRecord()" class="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold shadow-lg transition flex items-center justify-center space-x-1.5">
+              <button onclick="doctorDecryptRecord()" class="w-full py-2.5 bg-gradient-to-r from-cyan-600 to-teal-600 hover:from-cyan-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center justify-center space-x-1.5">
                 <i data-lucide="unlock" class="w-4 h-4"></i>
                 <span>Re-Encrypt & Decrypt Record</span>
               </button>
@@ -458,7 +462,7 @@
           </div>
 
           <!-- Decrypted Content Viewer -->
-          <div id="doctor-decrypted-box" class="mt-4 p-3 bg-slate-950 rounded-xl border border-slate-800 text-xs font-mono text-slate-300 max-h-[160px] overflow-y-auto whitespace-pre-wrap">
+          <div id="doctor-decrypted-box" class="mt-4 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 max-h-[160px] overflow-y-auto whitespace-pre-wrap">
             Click above to decrypt authorized patient medical history using BBS98 proxy re-encryption.
           </div>
         </div>
@@ -473,36 +477,36 @@
     <section id="panel-attacker" class="hidden space-y-6">
 
       <!-- Attacker Simulation Hero Banner -->
-      <div class="bg-gradient-to-r from-purple-950/60 via-slate-900 to-slate-900 border-2 border-purple-800/80 rounded-2xl p-6 shadow-2xl">
+      <div class="bg-gradient-to-r from-purple-50 via-white to-indigo-50/40 border-2 border-purple-200 rounded-2xl p-6 shadow-md">
         <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
-            <div class="inline-flex items-center space-x-2 bg-purple-500/20 border border-purple-500/40 text-purple-300 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
+            <div class="inline-flex items-center space-x-2 bg-purple-100 border border-purple-300 text-purple-800 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
               <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i>
               <span>Objective 4 & 5: Smart Contract Tamper Detection & Proxy Forensics</span>
             </div>
-            <h2 class="text-xl font-extrabold text-white">Intruder & Malicious Proxy Tamper Simulator</h2>
-            <p class="text-xs text-slate-300 max-w-2xl mt-1">
+            <h2 class="text-xl font-extrabold text-slate-900">Intruder & Malicious Proxy Tamper Simulator</h2>
+            <p class="text-xs text-slate-600 max-w-2xl mt-1">
               Simulate an unauthorized entity attempting to tamper with patient records. Tests non-reverting smart contract tamper guard, gas limit verification (&lt;= 42,500 gas), simulated GeoIP proxy extraction, and dual alert dispatch.
             </p>
           </div>
 
-          <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 text-right">
-            <span class="text-[10px] uppercase font-bold text-slate-400 block">Gas Bound Compliance</span>
-            <span class="text-2xl font-black text-purple-400 font-mono">28,825 gas</span>
-            <span class="text-[10px] text-emerald-400 block font-mono"><= 42,500 gas [COMPLIANT]</span>
+          <div class="bg-white p-4 rounded-xl border border-purple-200 text-right shadow-sm">
+            <span class="text-[10px] uppercase font-bold text-slate-500 block">Gas Bound Compliance</span>
+            <span class="text-2xl font-black text-purple-700 font-mono">28,825 gas</span>
+            <span class="text-[10px] text-emerald-700 block font-mono font-semibold">&lt;= 42,500 gas [COMPLIANT]</span>
           </div>
         </div>
 
         <!-- Attack Trigger Controls -->
-        <div class="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-slate-800">
+        <div class="mt-6 grid grid-cols-1 md:grid-cols-3 gap-4 pt-4 border-t border-purple-200/70">
           <div>
-            <label class="text-[10px] text-slate-400 uppercase font-bold block mb-1">Target Patient Record</label>
-            <input id="tamper-target-record" type="text" value="EHR-2026-9041" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-white font-mono">
+            <label class="text-[10px] text-slate-600 uppercase font-bold block mb-1">Target Patient Record</label>
+            <input id="tamper-target-record" type="text" value="EHR-2026-9041" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900 font-mono">
           </div>
 
           <div>
-            <label class="text-[10px] text-slate-400 uppercase font-bold block mb-1">Attacker Proxy Gateway IP</label>
-            <select id="tamper-proxy-ip" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-white font-mono">
+            <label class="text-[10px] text-slate-600 uppercase font-bold block mb-1">Attacker Proxy Gateway IP</label>
+            <select id="tamper-proxy-ip" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900 font-mono">
               <option value="194.26.29.112:8080 (Tor-Exit-Node)">194.26.29.112:8080 (Tor Exit Node - Frankfurt, DE)</option>
               <option value="185.220.101.44:9001 (Tor-Onion-Gateway)">185.220.101.44:9001 (Tor Onion Gateway - Amsterdam, NL)</option>
               <option value="45.142.214.88:3128 (Bulletproof-Proxy)">45.142.214.88:3128 (Bulletproof Proxy - Moscow, RU)</option>
@@ -510,8 +514,8 @@
           </div>
 
           <div>
-            <label class="text-[10px] text-slate-400 uppercase font-bold block mb-1">Attack Vector</label>
-            <select id="tamper-attack-vector" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-white">
+            <label class="text-[10px] text-slate-600 uppercase font-bold block mb-1">Attack Vector</label>
+            <select id="tamper-attack-vector" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900">
               <option value="UNAUTHORIZED_RECORD_OVERWRITE_INJECTION">Unauthorized IPFS CID Overwrite (Tampered CT Scan)</option>
               <option value="MALICIOUS_CONSENT_ELEVATION">Malicious Consent Elevation (Bypass PRE Matrix)</option>
               <option value="SIGNATURE_FORGERY_ATTACK">ECDSA Signature Forgery (Invalid Audit Check)</option>
@@ -520,7 +524,7 @@
         </div>
 
         <div class="mt-4 flex justify-end">
-          <button onclick="executeTamperAttack()" class="px-6 py-3 bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-600 hover:to-indigo-600 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-lg flex items-center space-x-2 transition">
+          <button onclick="executeTamperAttack()" class="px-6 py-3 bg-gradient-to-r from-purple-700 to-indigo-700 hover:from-purple-600 hover:to-indigo-600 text-white font-bold rounded-xl text-xs uppercase tracking-wider shadow-md flex items-center space-x-2 transition">
             <i data-lucide="zap" class="w-4 h-4"></i>
             <span>EXECUTE UNAUTHORIZED TAMPER ATTACK</span>
           </button>
@@ -528,13 +532,13 @@
       </div>
 
       <!-- Real-Time Forensic Attribution Feed -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div class="flex justify-between items-center pb-4 border-b border-slate-800">
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div class="flex justify-between items-center pb-4 border-b border-slate-200">
           <div>
-            <h3 class="font-bold text-white text-base">Forensic Proxy Attribution & Incident Log (Non-Repudiation)</h3>
-            <p class="text-xs text-slate-400">Captured by automated Node.js Event Listener Daemon with GeoIP2 Resolution</p>
+            <h3 class="font-bold text-slate-900 text-base">Forensic Proxy Attribution & Incident Log (Non-Repudiation)</h3>
+            <p class="text-xs text-slate-500">Captured by automated Node.js Event Listener Daemon with GeoIP2 Resolution</p>
           </div>
-          <span class="text-xs bg-purple-500/20 text-purple-300 border border-purple-500/40 px-3 py-1 rounded-full font-mono">
+          <span class="text-xs bg-purple-100 text-purple-800 border border-purple-300 px-3 py-1 rounded-full font-mono font-medium">
             Audit(H_CID, sigma) = 0
           </span>
         </div>
@@ -553,52 +557,52 @@
 
       <!-- KPI Summary Cards (Synchronized dynamically from /api/benchmark) -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Telemetry Microbenchmark</span>
-          <div id="bench-sos-latency" class="text-2xl font-black text-emerald-400 font-mono mt-1">Loading...</div>
-          <p id="bench-sos-sub" class="text-xs text-slate-400 mt-1">Target: &lt;= 380 ms</p>
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+          <span class="text-[10px] uppercase font-bold text-slate-500 block">Telemetry Microbenchmark</span>
+          <div id="bench-sos-latency" class="text-2xl font-black text-emerald-600 font-mono mt-1">Loading...</div>
+          <p id="bench-sos-sub" class="text-xs text-slate-500 mt-1">Target: &lt;= 380 ms</p>
         </div>
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">emitTamperAlert Receipt</span>
-          <div id="bench-tamper-gas" class="text-2xl font-black text-cyan-400 font-mono mt-1">Loading...</div>
-          <p id="bench-tamper-sub" class="text-xs text-slate-400 mt-1">Bound: &lt;= 42,500 gas</p>
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+          <span class="text-[10px] uppercase font-bold text-slate-500 block">emitTamperAlert Receipt</span>
+          <div id="bench-tamper-gas" class="text-2xl font-black text-cyan-700 font-mono mt-1">Loading...</div>
+          <p id="bench-tamper-sub" class="text-xs text-slate-500 mt-1">Bound: &lt;= 42,500 gas</p>
         </div>
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Illustrative Storage Savings</span>
-          <div id="bench-storage-pct" class="text-2xl font-black text-teal-300 font-mono mt-1">Loading...</div>
-          <p id="bench-storage-sub" class="text-xs text-slate-400 mt-1">Theoretical L1 vs L2 anchor model</p>
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+          <span class="text-[10px] uppercase font-bold text-slate-500 block">Illustrative Storage Savings</span>
+          <div id="bench-storage-pct" class="text-2xl font-black text-teal-700 font-mono mt-1">Loading...</div>
+          <p id="bench-storage-sub" class="text-xs text-slate-500 mt-1">Theoretical L1 vs L2 anchor model</p>
         </div>
-        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Synthetic Clinical Dataset</span>
-          <div id="bench-dataset-count" class="text-2xl font-black text-purple-400 font-mono mt-1">Loading...</div>
-          <p class="text-xs text-slate-400 mt-1">Synthetic ICU-Like Clinical Scenarios (Non-Real)</p>
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+          <span class="text-[10px] uppercase font-bold text-slate-500 block">Synthetic Clinical Dataset</span>
+          <div id="bench-dataset-count" class="text-2xl font-black text-purple-700 font-mono mt-1">Loading...</div>
+          <p class="text-xs text-slate-500 mt-1">Synthetic ICU-Like Clinical Scenarios (Non-Real)</p>
         </div>
       </div>
 
       <!-- Detailed Empirical Cryptographic & Telemetry Latencies (from /api/benchmark) -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div class="pb-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div class="pb-4 border-b border-slate-200 flex flex-wrap justify-between items-center gap-2">
           <div>
-            <h3 class="font-bold text-base text-white">Cryptographic PRE &amp; Telemetry Benchmark Breakdown (Persisted Run)</h3>
-            <p class="text-xs text-slate-400">Loaded directly from <span class="font-mono text-cyan-400">/api/benchmark</span> (<span id="bench-trial-info">1,000 trials</span>). Purely synthetic non-patient test data.</p>
+            <h3 class="font-bold text-base text-slate-900">Cryptographic PRE &amp; Telemetry Benchmark Breakdown (Persisted Run)</h3>
+            <p class="text-xs text-slate-600">Loaded directly from <span class="font-mono text-cyan-700">/api/benchmark</span> (<span id="bench-trial-info">1,000 trials</span>). Purely synthetic non-patient test data.</p>
           </div>
-          <span class="text-[11px] px-3 py-1 rounded-full bg-cyan-950/60 border border-cyan-800/60 text-cyan-300 font-mono">Source: benchmark/mimic3_results.json</span>
+          <span class="text-[11px] px-3 py-1 rounded-full bg-cyan-50 border border-cyan-200 text-cyan-800 font-mono">Source: benchmark/mimic3_results.json</span>
         </div>
         <div id="bench-crypto-breakdown" class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs font-mono">
-          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-400">Loading metrics...</div>
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-slate-500">Loading metrics...</div>
         </div>
       </div>
 
       <!-- Comparative Performance Benchmarks Table (Synopsis Section 8) -->
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div class="pb-4 border-b border-slate-800">
-          <h3 class="font-bold text-lg text-white">Architectural Comparison Across Healthcare Paradigms (Illustrative)</h3>
-          <p class="text-xs text-slate-400">Illustrative architectural comparison between Traditional Cloud EHR, Standard Full On-Chain Ethereum, Permissioned Consortium Blockchain, and MedBlock-Share. These conceptual comparisons highlight architectural trade-offs and are excluded from empirical benchmark conclusions.</p>
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div class="pb-4 border-b border-slate-200">
+          <h3 class="font-bold text-lg text-slate-900">Architectural Comparison Across Healthcare Paradigms (Illustrative)</h3>
+          <p class="text-xs text-slate-600">Illustrative architectural comparison between Traditional Cloud EHR, Standard Full On-Chain Ethereum, Permissioned Consortium Blockchain, and MedBlock-Share. These conceptual comparisons highlight architectural trade-offs and are excluded from empirical benchmark conclusions.</p>
         </div>
 
         <div class="mt-4 overflow-x-auto">
-          <table class="w-full text-left text-xs text-slate-300">
-            <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] tracking-wider font-mono">
+          <table class="w-full text-left text-xs text-slate-700">
+            <thead class="bg-slate-100 text-slate-600 uppercase text-[10px] tracking-wider font-mono border-b border-slate-200">
               <tr>
                 <th class="py-3 px-4">System Framework</th>
                 <th class="py-3 px-4">Emergency Response</th>
@@ -607,34 +611,34 @@
                 <th class="py-3 px-4">Attacker Attribution</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-800/60 font-mono">
-              <tr class="hover:bg-slate-800/30">
-                <td class="py-3 px-4 font-semibold text-slate-300">Traditional Cloud EHR (Illustrative)</td>
-                <td class="py-3 px-4 text-slate-400">Manual notification workflow (15 - 30 min)</td>
-                <td class="py-3 px-4 text-slate-400">Passive centralized audit log</td>
-                <td class="py-3 px-4 text-slate-400">~$0.00023 / mo (AWS S3 @ $0.023/GB/mo)</td>
-                <td class="py-3 px-4 text-slate-400">Server ingress header log only</td>
+            <tbody class="divide-y divide-slate-200 font-mono">
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-semibold text-slate-800">Traditional Cloud EHR (Illustrative)</td>
+                <td class="py-3 px-4 text-slate-600">Manual notification workflow (15 - 30 min)</td>
+                <td class="py-3 px-4 text-slate-600">Passive centralized audit log</td>
+                <td class="py-3 px-4 text-slate-600">~$0.00023 / mo (AWS S3 @ $0.023/GB/mo)</td>
+                <td class="py-3 px-4 text-slate-600">Server ingress header log only</td>
               </tr>
-              <tr class="hover:bg-slate-800/30">
-                <td class="py-3 px-4 font-semibold text-slate-300">Standard Ethereum EHR (Full On-Chain)</td>
-                <td class="py-3 px-4 text-slate-400">No built-in real-time tele-triage</td>
-                <td class="py-3 px-4 text-slate-400">Tx reverts on failure (logs rolled back)</td>
-                <td class="py-3 px-4 text-slate-400">&gt;$589,824.00 (327.6k words @ 30 Gwei)</td>
-                <td class="py-3 px-4 text-slate-400">msg.sender wallet address only</td>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-semibold text-slate-800">Standard Ethereum EHR (Full On-Chain)</td>
+                <td class="py-3 px-4 text-slate-600">No built-in real-time tele-triage</td>
+                <td class="py-3 px-4 text-slate-600">Tx reverts on failure (logs rolled back)</td>
+                <td class="py-3 px-4 text-slate-600">&gt;$589,824.00 (327.6k words @ 30 Gwei)</td>
+                <td class="py-3 px-4 text-slate-600">msg.sender wallet address only</td>
               </tr>
-              <tr class="hover:bg-slate-800/30">
-                <td class="py-3 px-4 font-semibold text-slate-300">Hyperledger Baseline (Illustrative)</td>
-                <td class="py-3 px-4 text-slate-400">Consortium notification channel</td>
-                <td class="py-3 px-4 text-slate-400">Channel / policy rejection</td>
-                <td class="py-3 px-4 text-slate-400">Consortium node hosting model</td>
-                <td class="py-3 px-4 text-slate-400">MSP X.509 organization certificate</td>
+              <tr class="hover:bg-slate-50">
+                <td class="py-3 px-4 font-semibold text-slate-800">Hyperledger Baseline (Illustrative)</td>
+                <td class="py-3 px-4 text-slate-600">Consortium notification channel</td>
+                <td class="py-3 px-4 text-slate-600">Channel / policy rejection</td>
+                <td class="py-3 px-4 text-slate-600">Consortium node hosting model</td>
+                <td class="py-3 px-4 text-slate-600">MSP X.509 organization certificate</td>
               </tr>
-              <tr class="bg-cyan-950/40 border-l-4 border-cyan-400 font-bold text-white">
-                <td class="py-3.5 px-4 text-cyan-300">MedBlock-Share (Prototype)</td>
-                <td class="py-3.5 px-4 text-emerald-400">Sub-ms microbench (0.0065 ms CPU / 31.4 ms WAN)</td>
-                <td class="py-3.5 px-4 text-cyan-300">Non-reverting guard + emitTamperAlert (30.6k gas)</td>
-                <td class="py-3.5 px-4 text-emerald-400">$0.2016 (Scenario A) / $0.0018 (Scenario B)</td>
-                <td class="py-3.5 px-4 text-cyan-300">Gateway ingress IP + ECDSA signature</td>
+              <tr class="bg-cyan-50 border-l-4 border-cyan-600 font-bold text-slate-900">
+                <td class="py-3.5 px-4 text-cyan-800">MedBlock-Share (Prototype)</td>
+                <td class="py-3.5 px-4 text-emerald-700">Sub-ms microbench (0.0065 ms CPU / 31.4 ms WAN)</td>
+                <td class="py-3.5 px-4 text-cyan-800">Non-reverting guard + emitTamperAlert (30.6k gas)</td>
+                <td class="py-3.5 px-4 text-emerald-700">$0.2016 (Scenario A) / $0.0018 (Scenario B)</td>
+                <td class="py-3.5 px-4 text-cyan-800">Gateway ingress IP + ECDSA signature</td>
               </tr>
             </tbody>
           </table>
@@ -648,57 +652,57 @@
     <!-- ========================================== -->
     <section id="panel-viva" class="hidden space-y-6">
 
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
-        <div class="pb-4 border-b border-slate-800">
-          <div class="inline-flex items-center space-x-2 bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold uppercase mb-2">
+      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+        <div class="pb-4 border-b border-slate-200">
+          <div class="inline-flex items-center space-x-2 bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold uppercase mb-2">
             <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
             <span>M.Tech Master Dissertation Viva Defense Preparation</span>
           </div>
-          <h2 class="text-xl font-bold text-white">Examiner-Ready Viva-Voce Questions & Cryptographic Proofs</h2>
-          <p class="text-xs text-slate-400 mt-1">Directly answers the primary defense inquiries defined in Section 6 & 11 of the synopsis.</p>
+          <h2 class="text-xl font-bold text-slate-900">Examiner-Ready Viva-Voce Questions & Cryptographic Proofs</h2>
+          <p class="text-xs text-slate-500 mt-1">Directly answers the primary defense inquiries defined in Section 6 & 11 of the synopsis.</p>
         </div>
 
         <div class="mt-6 space-y-4">
           <!-- Question 1 -->
-          <div class="p-5 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-            <h4 class="font-bold text-cyan-300 text-sm flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-cyan-950 border border-cyan-700 flex items-center justify-center text-xs">Q1</span>
+          <div class="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <h4 class="font-bold text-cyan-800 text-sm flex items-center space-x-2">
+              <span class="w-6 h-6 rounded-full bg-cyan-100 border border-cyan-300 text-cyan-800 flex items-center justify-center text-xs">Q1</span>
               <span>How does the Emergency Tele-Triage feature protect patients in acute clinical risk?</span>
             </h4>
-            <p class="text-xs text-slate-300 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-100">Ans:</span> When a patient triggers the 1-click SOS button on their app, an urgent encrypted notification containing priority medical telemetry (heart rate, SpO2, blood pressure, ECG arrhythmia status, GPS) is dispatched to their designated doctor via WebSockets and Push Protocol in <span class="font-mono text-emerald-400">&lt; 380 ms</span>. The doctor can immediately launch a secure WebRTC video/voice call to review real-time vitals and prescribe immediate emergency precautions.
+            <p class="text-xs text-slate-700 pl-8 leading-relaxed">
+              <span class="font-bold text-slate-900">Ans:</span> When a patient triggers the 1-click SOS button on their app, an urgent encrypted notification containing priority medical telemetry (heart rate, SpO2, blood pressure, ECG arrhythmia status, GPS) is dispatched to their designated doctor via WebSockets and Push Protocol in <span class="font-mono text-emerald-700 font-semibold">&lt; 380 ms</span>. The doctor can immediately launch a secure WebRTC video/voice call to review real-time vitals and prescribe immediate emergency precautions.
             </p>
           </div>
 
           <!-- Question 2 -->
-          <div class="p-5 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-            <h4 class="font-bold text-cyan-300 text-sm flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-cyan-950 border border-cyan-700 flex items-center justify-center text-xs">Q2</span>
+          <div class="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <h4 class="font-bold text-cyan-800 text-sm flex items-center space-x-2">
+              <span class="w-6 h-6 rounded-full bg-cyan-100 border border-cyan-300 text-cyan-800 flex items-center justify-center text-xs">Q2</span>
               <span>What happens when an unauthorized user attempts to modify or tamper with a patient's record?</span>
             </h4>
-            <p class="text-xs text-slate-300 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-100">Ans:</span> The smart contract validates cryptographic ownership via ECDSA signatures using <span class="font-mono text-cyan-300">Audit(H_CID, &sigma;) = 1{VerifySig(pk_patient, H_CID, &sigma;)}</span>. Using our non-reverting tamper defense guard (<span class="font-mono text-cyan-300">tamperProtectedUpdate</span>), an unauthorized modification attempt is rejected while preserving record state and emitting an on-chain <span class="font-mono text-purple-400">UnauthorizedTamperAttempt</span> event (<span class="font-mono text-emerald-400">emitTamperAlert</span> verified at <span class="font-mono text-emerald-400">30,652 gas &lt;= 42,500 gas</span> on Hardhat EVM). The automated daemon correlates the log with gateway ingress headers and dispatches dual alerts to patient and doctor channels.
+            <p class="text-xs text-slate-700 pl-8 leading-relaxed">
+              <span class="font-bold text-slate-900">Ans:</span> The smart contract validates cryptographic ownership via ECDSA signatures using <span class="font-mono text-cyan-700">Audit(H_CID, &sigma;) = 1{VerifySig(pk_patient, H_CID, &sigma;)}</span>. Using our non-reverting tamper defense guard (<span class="font-mono text-cyan-700">tamperProtectedUpdate</span>), an unauthorized modification attempt is rejected while preserving record state and emitting an on-chain <span class="font-mono text-purple-700">UnauthorizedTamperAttempt</span> event (<span class="font-mono text-emerald-700 font-semibold">emitTamperAlert</span> verified at <span class="font-mono text-emerald-700 font-semibold">30,652 gas &lt;= 42,500 gas</span> on Hardhat EVM). The automated daemon correlates the log with gateway ingress headers and dispatches dual alerts to patient and doctor channels.
             </p>
           </div>
 
           <!-- Question 3 -->
-          <div class="p-5 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
-            <h4 class="font-bold text-cyan-300 text-sm flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-cyan-950 border border-cyan-700 flex items-center justify-center text-xs">Q3</span>
+          <div class="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <h4 class="font-bold text-cyan-800 text-sm flex items-center space-x-2">
+              <span class="w-6 h-6 rounded-full bg-cyan-100 border border-cyan-300 text-cyan-800 flex items-center justify-center text-xs">Q3</span>
               <span>Why is Proxy Re-Encryption essential for sharing medical records between patient and doctor?</span>
             </h4>
-            <p class="text-xs text-slate-300 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-100">Ans:</span> In traditional systems, sharing encrypted data requires either sharing the master private key or decrypting files on a central cloud server (creating single point of failure). Proxy Re-Encryption (BBS98) allows an untrusted proxy server to transform patient-encrypted ciphertext <span class="font-mono text-cyan-300">C_A = (g^{r * sk_A}, m * g^r)</span> into doctor-encrypted ciphertext <span class="font-mono text-cyan-300">C_B = (g^{r * sk_B}, m * g^r)</span> using re-encryption key <span class="font-mono text-cyan-300">rk_{A-&gt;B} = (sk_B / sk_A) mod q</span>, without the proxy ever learning or exposing the plaintext medical record.
+            <p class="text-xs text-slate-700 pl-8 leading-relaxed">
+              <span class="font-bold text-slate-900">Ans:</span> In traditional systems, sharing encrypted data requires either sharing the master private key or decrypting files on a central cloud server (creating single point of failure). Proxy Re-Encryption (BBS98) allows an untrusted proxy server to transform patient-encrypted ciphertext <span class="font-mono text-cyan-700">C_A = (g^{r * sk_A}, m * g^r)</span> into doctor-encrypted ciphertext <span class="font-mono text-cyan-700">C_B = (g^{r * sk_B}, m * g^r)</span> using re-encryption key <span class="font-mono text-cyan-700">rk_{A-&gt;B} = (sk_B / sk_A) mod q</span>, without the proxy ever learning or exposing the plaintext medical record.
             </p>
           </div>
 
           <!-- Cryptographic Proof Box -->
-          <div class="p-5 bg-gradient-to-r from-slate-950 to-cyan-950/20 rounded-xl border border-cyan-900/60 font-mono text-xs text-slate-300 space-y-2">
-            <span class="text-cyan-400 font-bold block uppercase tracking-wider text-[11px]">Section 6: Mathematical Proof Summary</span>
-            <div>• Proxy Transformation: <span class="text-emerald-300">c1' = (c1)^{rk_{A-&gt;B}} = (g^{r * sk_A})^{(sk_B / sk_A)} = g^{r * sk_B} mod p</span></div>
-            <div>• Doctor Decryption: <span class="text-emerald-300">g^r = (c1')^{1 / sk_B} mod p &nbsp;==&gt;&nbsp; m = c2 / g^r mod p</span></div>
-            <div>• Tamper Alert Gas Bound: <span class="text-emerald-300">Gas(emitTamperAlert) = 30,652 gas (Hardhat receipt) / 28,825 gas (sim) &lt;= 42,500 gas [COMPLIANT]</span></div>
-            <div>• Emergency Tele-Triage Latency: <span class="text-emerald-300">CPU Microbench = 0.0065 ms | Modeled WAN = 31.37 ms &lt;= 380 ms [COMPLIANT]</span></div>
+          <div class="p-5 bg-gradient-to-r from-slate-50 to-cyan-50 rounded-xl border border-cyan-200 font-mono text-xs text-slate-800 space-y-2">
+            <span class="text-cyan-800 font-bold block uppercase tracking-wider text-[11px]">Section 6: Mathematical Proof Summary</span>
+            <div>• Proxy Transformation: <span class="text-emerald-700 font-semibold">c1' = (c1)^{rk_{A-&gt;B}} = (g^{r * sk_A})^{(sk_B / sk_A)} = g^{r * sk_B} mod p</span></div>
+            <div>• Doctor Decryption: <span class="text-emerald-700 font-semibold">g^r = (c1')^{1 / sk_B} mod p &nbsp;==&gt;&nbsp; m = c2 / g^r mod p</span></div>
+            <div>• Tamper Alert Gas Bound: <span class="text-emerald-700 font-semibold">Gas(emitTamperAlert) = 30,652 gas (Hardhat receipt) / 28,825 gas (sim) &lt;= 42,500 gas [COMPLIANT]</span></div>
+            <div>• Emergency Tele-Triage Latency: <span class="text-emerald-700 font-semibold">CPU Microbench = 0.0065 ms | Modeled WAN = 31.37 ms &lt;= 380 ms [COMPLIANT]</span></div>
           </div>
         </div>
       </div>
@@ -708,40 +712,40 @@
   </main>
 
   <!-- Upload Modal -->
-  <div id="upload-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
-      <div class="flex justify-between items-center pb-3 border-b border-slate-800">
-        <h3 class="font-bold text-white text-base">Upload & Encrypt Medical Record (AES-256-GCM)</h3>
-        <button onclick="toggleUploadModal()" class="text-slate-400 hover:text-white">✕</button>
+  <div id="upload-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
+      <div class="flex justify-between items-center pb-3 border-b border-slate-200">
+        <h3 class="font-bold text-slate-900 text-base">Upload & Encrypt Medical Record (AES-256-GCM)</h3>
+        <button onclick="toggleUploadModal()" class="text-slate-400 hover:text-slate-700">✕</button>
       </div>
 
       <div class="mt-4 space-y-3">
         <div>
-          <label class="text-xs text-slate-400 block mb-1">Record ID</label>
-          <input id="modal-record-id" type="text" value="EHR-2026-9042" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-white font-mono">
+          <label class="text-xs text-slate-600 font-medium block mb-1">Record ID</label>
+          <input id="modal-record-id" type="text" value="EHR-2026-9042" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900 font-mono">
         </div>
         <div>
-          <label class="text-xs text-slate-400 block mb-1">Record Type</label>
-          <select id="modal-record-type" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-white">
+          <label class="text-xs text-slate-600 font-medium block mb-1">Record Type</label>
+          <select id="modal-record-type" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900">
             <option value="DICOM_CARDIAC_CT_SCAN">DICOM Cardiac CT Scan</option>
             <option value="CLINICAL_LAB_REPORT_PDF">Clinical Lab Pathology Report (PDF)</option>
             <option value="CONTINUOUS_ECG_TELEMETRY">Continuous 12-Lead ECG Telemetry</option>
           </select>
         </div>
         <div>
-          <label class="text-xs text-slate-400 block mb-1">Medical Record Data / Diagnostic Content</label>
-          <textarea id="modal-content" rows="4" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-white font-mono" placeholder="Enter clinical notes or upload file..."></textarea>
+          <label class="text-xs text-slate-600 font-medium block mb-1">Medical Record Data / Diagnostic Content</label>
+          <textarea id="modal-content" rows="4" class="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs text-slate-900 font-mono" placeholder="Enter clinical notes or upload file..."></textarea>
         </div>
 
-        <div class="p-3 bg-cyan-950/30 rounded-xl border border-cyan-800/40 text-[11px] text-cyan-300">
+        <div class="p-3 bg-cyan-50 rounded-xl border border-cyan-200 text-[11px] text-cyan-900">
           ✓ AES-256-GCM symmetric encryption happens client-side.<br>
           ✓ Key encrypted under Patient Alice's BBS98 public key.<br>
           ✓ Ciphertext pinned to IPFS and CID registered on Ethereum contract.
         </div>
 
         <div class="flex justify-end space-x-2 pt-2">
-          <button onclick="toggleUploadModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs">Cancel</button>
-          <button onclick="submitUpload()" class="px-5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold shadow-lg">Encrypt & Register</button>
+          <button onclick="toggleUploadModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium">Cancel</button>
+          <button onclick="submitUpload()" class="px-5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold shadow-sm">Encrypt & Register</button>
         </div>
       </div>
     </div>
@@ -797,10 +801,10 @@
         const btn = document.getElementById(`tab-${t}`);
         const panel = document.getElementById(`panel-${t}`);
         if (t === tab) {
-          btn.className = "tab-btn whitespace-nowrap px-3 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold transition";
+          btn.className = "tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold shadow-sm transition";
           panel.classList.remove('hidden');
         } else {
-          btn.className = "tab-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition";
+          btn.className = "tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition";
           panel.classList.add('hidden');
         }
       });
@@ -905,11 +909,11 @@
         if (data.isAuthorized) {
           if (pStatus) {
             pStatus.textContent = 'BBS98 rk_{A->B} Active';
-            pStatus.className = 'text-emerald-400 font-mono';
+            pStatus.className = 'text-emerald-700 font-semibold font-mono';
           }
           if (dStatus) {
             dStatus.textContent = 'YES (Valid)';
-            dStatus.className = 'text-emerald-400 font-bold';
+            dStatus.className = 'text-emerald-700 font-bold';
           }
           if (dHash && data.delegationHash) {
             dHash.textContent = data.delegationHash.slice(0, 10) + '...' + data.delegationHash.slice(-6);
@@ -917,11 +921,11 @@
         } else {
           if (pStatus) {
             pStatus.textContent = 'Not Granted / Revoked';
-            pStatus.className = 'text-amber-400 font-mono';
+            pStatus.className = 'text-amber-700 font-semibold font-mono';
           }
           if (dStatus) {
             dStatus.textContent = 'NO (Grant Required)';
-            dStatus.className = 'text-red-400 font-bold';
+            dStatus.className = 'text-red-700 font-bold';
           }
           if (dHash) {
             dHash.textContent = 'None';
@@ -984,7 +988,11 @@
       const lbl = document.getElementById('mic-toggle-label');
       const btn = document.getElementById('mic-toggle-btn');
       if (lbl) lbl.textContent = micMuted ? 'Mic Muted (Signaling)' : 'Mute Mic (Signaling)';
-      if (btn) btn.classList.toggle('bg-red-900/60', micMuted);
+      if (btn) {
+        btn.classList.toggle('bg-red-100', micMuted);
+        btn.classList.toggle('border-red-300', micMuted);
+        btn.classList.toggle('text-red-800', micMuted);
+      }
     }
 
     function toggleCamera() {
@@ -992,7 +1000,11 @@
       const lbl = document.getElementById('cam-toggle-label');
       const btn = document.getElementById('cam-toggle-btn');
       if (lbl) lbl.textContent = camOff ? 'Camera Off (Signaling)' : 'Toggle Camera (Signaling)';
-      if (btn) btn.classList.toggle('bg-red-900/60', camOff);
+      if (btn) {
+        btn.classList.toggle('bg-red-100', camOff);
+        btn.classList.toggle('border-red-300', camOff);
+        btn.classList.toggle('text-red-800', camOff);
+      }
     }
 
     async function endTeleTriageCall() {
@@ -1082,9 +1094,9 @@
           ];
           const container = document.getElementById('bench-crypto-breakdown');
           container.innerHTML = cards.map(item => `
-            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
-              <div class="text-[10px] text-slate-400 uppercase">${escapeHTML(item.label)}</div>
-              <div class="text-base font-bold text-cyan-300 mt-1">${escapeHTML(item.val)}</div>
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+              <div class="text-[10px] text-slate-600 uppercase font-semibold">${escapeHTML(item.label)}</div>
+              <div class="text-base font-bold text-cyan-700 mt-1">${escapeHTML(item.val)}</div>
               <div class="text-[10px] text-slate-500 mt-0.5">${escapeHTML(item.sub)}</div>
             </div>
           `).join('');
@@ -1135,10 +1147,10 @@
     function renderChatMessage(msg) {
       const container = document.getElementById('patient-chat-messages');
       const div = document.createElement('div');
-      div.className = "p-2.5 rounded-lg bg-red-950/40 border border-red-800/60 text-red-200";
+      div.className = "p-2.5 rounded-lg bg-red-50 border border-red-200 text-slate-800";
 
       const senderSpan = document.createElement('span');
-      senderSpan.className = "font-bold text-red-400 block mb-0.5";
+      senderSpan.className = "font-bold text-red-700 block mb-0.5";
       senderSpan.textContent = msg.senderRole === 'doctor' ? 'Dr. Bob (Cardiologist)' : 'Patient Alice';
 
       const textSpan = document.createElement('span');
@@ -1236,16 +1248,16 @@
       const alert = document.createElement('div');
 
       const colors = {
-        emergency: 'bg-red-950/90 border-red-600 text-red-200',
-        tamper: 'bg-purple-950/90 border-purple-600 text-purple-200',
-        success: 'bg-emerald-950/90 border-emerald-600 text-emerald-200',
-        info: 'bg-cyan-950/90 border-cyan-600 text-cyan-200'
+        emergency: 'bg-red-50 border-red-300 text-red-900',
+        tamper: 'bg-purple-50 border-purple-300 text-purple-900',
+        success: 'bg-emerald-50 border-emerald-300 text-emerald-900',
+        info: 'bg-cyan-50 border-cyan-300 text-cyan-900'
       };
 
       const safeTitle = escapeHTML(title);
       const safeMessage = escapeHTML(message);
 
-      alert.className = `p-4 rounded-xl border ${colors[type] || colors.info} shadow-2xl flex items-start justify-between transition-all duration-300`;
+      alert.className = `p-4 rounded-xl border ${colors[type] || colors.info} shadow-lg flex items-start justify-between transition-all duration-300`;
       alert.innerHTML = `
         <div class="flex items-start space-x-3">
           <i data-lucide="alert-octagon" class="w-5 h-5 flex-shrink-0 mt-0.5"></i>
@@ -1291,21 +1303,21 @@
       const country = (r.geolocation && r.geolocation.country) || 'Unknown';
       const proxyType = (r.geolocation && r.geolocation.proxyType) || 'Unknown';
 
-      div.className = "p-4 bg-slate-950 rounded-xl border border-purple-800/80 space-y-2";
+      div.className = "p-4 bg-slate-50 rounded-xl border border-purple-200 space-y-2 shadow-sm";
       div.innerHTML = `
         <div class="flex justify-between items-center text-xs">
-          <span class="font-bold text-purple-400">INCIDENT ID: ${escapeHTML(r.incidentId)}</span>
-          <span class="text-emerald-400 font-bold">${escapeHTML(r.gasBoundCompliance)}</span>
+          <span class="font-bold text-purple-700">INCIDENT ID: ${escapeHTML(r.incidentId)}</span>
+          <span class="text-emerald-700 font-bold">${escapeHTML(r.gasBoundCompliance)}</span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
-          <div>Attacker: <span class="text-purple-300 break-all">${escapeHTML(r.attackerWallet)}</span></div>
-          <div>Proxy IP: <span class="text-cyan-300">${escapeHTML(proxyIP)}</span></div>
-          <div>Location: <span class="text-slate-200">${escapeHTML(city)}, ${escapeHTML(country)}</span></div>
-          <div>Proxy Classification: <span class="text-red-400 font-bold">${escapeHTML(proxyType)}</span></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-700">
+          <div>Attacker: <span class="text-purple-700 break-all">${escapeHTML(r.attackerWallet)}</span></div>
+          <div>Proxy IP: <span class="text-cyan-700 font-semibold">${escapeHTML(proxyIP)}</span></div>
+          <div>Location: <span class="text-slate-900">${escapeHTML(city)}, ${escapeHTML(country)}</span></div>
+          <div>Proxy Classification: <span class="text-red-700 font-bold">${escapeHTML(proxyType)}</span></div>
         </div>
-        <div class="flex justify-between items-center pt-2 border-t border-slate-800 text-[11px]">
-          <span class="text-amber-400">${escapeHTML(r.cryptographicAuditProof)}</span>
-          <button type="button" class="quarantine-incident-btn px-3 py-1 bg-red-600/80 hover:bg-red-600 text-white rounded-lg text-[10px] font-bold">
+        <div class="flex justify-between items-center pt-2 border-t border-slate-200 text-[11px]">
+          <span class="text-amber-700 font-medium">${escapeHTML(r.cryptographicAuditProof)}</span>
+          <button type="button" class="quarantine-incident-btn px-3 py-1 bg-red-600 hover:bg-red-500 text-white rounded-lg text-[10px] font-bold shadow-sm">
             1-Click Quarantine Record
           </button>
         </div>
@@ -1330,20 +1342,20 @@
 
       records.forEach(r => {
         const tr = document.createElement('tr');
-        tr.className = "hover:bg-slate-800/30";
+        tr.className = "hover:bg-slate-50";
         const safeRecordId = escapeHTML(r.recordId);
         const safeRecordType = escapeHTML(r.recordType);
         const safeCID = escapeHTML(r.ipfsCID);
         const safeHash = escapeHTML(r.dataHash);
 
         tr.innerHTML = `
-          <td class="py-3 px-4 font-bold text-cyan-400">${safeRecordId}</td>
-          <td class="py-3 px-4 text-slate-300">${safeRecordType}</td>
-          <td class="py-3 px-4 text-emerald-400">${safeCID.slice(0, 12)}...${safeCID.slice(-6)}</td>
-          <td class="py-3 px-4 text-slate-400">${safeHash.slice(0, 10)}...</td>
-          <td class="py-3 px-4 text-slate-400">${new Date(r.createdAt * 1000).toLocaleTimeString()}</td>
+          <td class="py-3 px-4 font-bold text-cyan-700">${safeRecordId}</td>
+          <td class="py-3 px-4 text-slate-700">${safeRecordType}</td>
+          <td class="py-3 px-4 text-emerald-700">${safeCID.slice(0, 12)}...${safeCID.slice(-6)}</td>
+          <td class="py-3 px-4 text-slate-600">${safeHash.slice(0, 10)}...</td>
+          <td class="py-3 px-4 text-slate-500">${new Date(r.createdAt * 1000).toLocaleTimeString()}</td>
           <td class="py-3 px-4">
-            <span class="px-2 py-0.5 rounded text-[10px] ${r.isFrozen ? 'bg-red-500/20 text-red-400 border border-red-500' : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500'}">
+            <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${r.isFrozen ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}">
               ${r.isFrozen ? 'QUARANTINED' : 'ACTIVE'}
             </span>
           </td>
@@ -1352,13 +1364,13 @@
         const actionCell = tr.querySelector('.action-cell');
         if (r.isFrozen) {
           const lockedSpan = document.createElement('span');
-          lockedSpan.className = 'text-xs text-red-400 font-bold';
+          lockedSpan.className = 'text-xs text-red-700 font-bold';
           lockedSpan.textContent = 'LOCKED';
           actionCell.appendChild(lockedSpan);
         } else {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'text-xs text-red-400 hover:text-red-300 font-bold';
+          btn.className = 'text-xs text-red-600 hover:text-red-800 font-bold';
           btn.textContent = 'Quarantine';
           btn.addEventListener('click', () => quarantineRecord(r.recordId));
           actionCell.appendChild(btn);
