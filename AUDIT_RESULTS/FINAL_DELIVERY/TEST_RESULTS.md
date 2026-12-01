@@ -11,15 +11,16 @@
 
 Every functional component of MedBlock-Share was tested across automated test suites, smart contract compilation checks, and standalone cryptographic/system verification scripts. We clearly distinguish **actual automated test cases** from compilation tasks and standalone benchmark drivers.
 
-### 1.1 Automated Test Cases (51 Total):
+### 1.1 Automated Test Cases (54 Total):
 | Suite # | Automated Test Suite | Test File / Command | Test Cases | Passed | Failed | Exit Code | Execution Duration |
 | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Suite 1** | Full-Stack Master Test Suite | `node --test test/comprehensive_suite.test.js` | 20 | 20 | 0 | `0` | ~50 ms |
-| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 21 | 21 | 0 | `0` | ~260 ms |
-| **Suite 3** | Hardhat In-Process EVM Contract Tests | `npx hardhat test` | 10 | 10 | 0 | `0` | ~2,000 ms |
-| **SUBTOTAL**| **Automated Test Cases** | **3 Automated Suites** | **51** | **51** | **0** | **0** | **0 Failures** |
+| **Suite 1** | Full-Stack Master Test Suite | `node --test test/comprehensive_suite.test.js` | 20 | 20 | 0 | `0` | ~173 ms |
+| **Suite 2** | Live Application Server HTTP Pipeline | `node --test test/e2e_server_pipeline.test.js` | 23 | 23 | 0 | `0` | ~1,656 ms |
+| **Suite 3** | Live Hardhat JSON-RPC EVM Integration | `node --test test/evm_integration.test.js` | 1 | 1 | 0 | `0` | ~7,499 ms |
+| **Suite 4** | Hardhat In-Process EVM Contract Tests | `npx hardhat test test/medblock.test.js` | 10 | 10 | 0 | `0` | ~2,000 ms |
+| **SUBTOTAL**| **Automated Test Cases** | **4 Automated Suites** | **54** | **54** | **0** | **0** | **0 Failures** |
 
-*Note: Suites 1 and 2 comprise the 41-test npm test suite (`npm test`), with Suite 3 providing 10 in-process EVM tests on Hardhat.*
+*Note: Suites 1 and 2 comprise the 43-test npm test suite (`npm test`), Suite 3 (`npm run test:evm`) runs end-to-end against a real spawned Hardhat JSON-RPC node, and Suite 4 provides 10 in-process EVM contract unit tests.*
 
 ### 1.2 Standalone Verification & Benchmark Scripts:
 | Script | Description | Execution Command | Checks / Scope | Exit Code |

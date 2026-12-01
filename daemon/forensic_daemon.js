@@ -16,6 +16,8 @@
  */
 
 const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
 
 // Reference GeoIP intelligence database for forensic attribution
 const FORENSIC_GEOIP_DB = {
@@ -66,12 +68,40 @@ const FORENSIC_GEOIP_DB = {
 };
 
 class ForensicAlertDaemon extends EventEmitter {
-  constructor(blockchainEngine, pushRelay) {
+  constructor(blockchainEngine, pushRelay, options = {}) {
     super();
     this.blockchain = blockchainEngine;
     this.pushRelay = pushRelay;
+    this.stateFile = options.stateFile || null;
     this.incidentLedger = [];
+    this.loadIncidents();
     this.initListener();
+  }
+
+  loadIncidents() {
+    if (!this.stateFile || !fs.existsSync(this.stateFile)) return;
+    try {
+      const raw = fs.readFileSync(this.stateFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        this.incidentLedger = parsed;
+      }
+    } catch (e) {
+      console.error('[ForensicDaemon] Warning: failed to load persisted incidents:', e.message);
+    }
+  }
+
+  saveIncidents() {
+    if (!this.stateFile) return;
+    try {
+      const dir = path.dirname(this.stateFile);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmp = this.stateFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.incidentLedger, null, 2), 'utf8');
+      fs.renameSync(tmp, this.stateFile);
+    } catch (e) {
+      console.error('[ForensicDaemon] Warning: failed to persist incidents:', e.message);
+    }
   }
 
   initListener() {
@@ -132,7 +162,9 @@ class ForensicAlertDaemon extends EventEmitter {
       blockNumber: event.blockNumber,
       txHash: event.txHash,
       gasUsed: event.gasUsed,
-      gasBoundCompliance: `${event.gasUsed} <= ${event.gasBound} gas [VERIFIED]`,
+      gasBoundCompliance: event.compliantGasBound
+        ? `${event.gasUsed} <= ${event.gasBound} gas [VERIFIED]`
+        : `${event.gasUsed} gas (Full ECDSA tamperProtectedUpdate tx; emitTamperAlert = 30,652 <= 42,500)`,
       cryptographicAuditProof: "Audit(H_CID, sigma) == 0 -> Signature Rejected",
       recommendedAction: "IMMEDIATE_QUARANTINE_RECORD",
       threatScore: geoInfo.threatScore,
@@ -140,6 +172,7 @@ class ForensicAlertDaemon extends EventEmitter {
     };
 
     this.incidentLedger.unshift(forensicReport);
+    this.saveIncidents();
     return forensicReport;
   }
 

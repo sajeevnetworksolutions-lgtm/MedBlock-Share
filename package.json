@@ -5,10 +5,14 @@
   "main": "index.js",
   "scripts": {
     "test": "node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js",
+    "test:evm": "node --test test/evm_integration.test.js",
     "test:crypto": "python test/test_cross_crypto.py",
     "compile": "hardhat compile",
+    "node": "hardhat node --hostname 127.0.0.1 --port 8545",
+    "deploy": "hardhat run scripts/deploy.js --network localhost",
     "benchmark": "python benchmark/mimic3_benchmark.py",
-    "start": "node server/app_server.js"
+    "start": "node server/app_server.js",
+    "start:evm": "node scripts/start_local_stack.js"
   },
   "keywords": [],
   "author": "",

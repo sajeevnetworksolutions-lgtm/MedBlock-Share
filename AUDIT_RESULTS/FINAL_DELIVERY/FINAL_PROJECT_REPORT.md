@@ -34,7 +34,7 @@ The project addresses the fundamental conflict in medical informatics: the need 
 5. **Empirical Benchmarking on 10,000 Records (Synthetic ICU Scenario):**
    - Validated on a 10,000-record Synthetic ICU-Like Clinical Scenario Benchmark with standard critical care telemetry ranges, confirming 99.40% storage cost savings for structured records ($33.60 native vs $0.2016 MedBlock on Polygon L2) and 99.9987% savings for bulk imaging files ($137.63 native vs $0.0018 MedBlock on Polygon L2) under illustrative scenario models.
 6. **Comprehensive Automated Test Suite:**
-   - **51 Automated Test Cases:** 20 comprehensive unit/integration tests + 21 live HTTP server pipeline tests via `node --test` (41/41 passing in `npm test`), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
+   - **54 Automated Test Cases:** 20 comprehensive unit/integration tests + 23 live HTTP server pipeline tests via `node --test` (43/43 passing in `npm test`), 1 real Hardhat JSON-RPC integration suite (`npm run test:evm`, 1/1 passing), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`, 10/10 passing with verified receipt gas = 30,652).
    - Cross-language cryptographic interoperability verified (100% bit-for-bit match via `python test/test_cross_crypto.py`).
    - Direct end-to-end verification script (`node scripts/verify_direct.js`) passing 11 strict assertion checkpoints with non-zero exit safety.
 7. **End-to-End Security Hardening:**

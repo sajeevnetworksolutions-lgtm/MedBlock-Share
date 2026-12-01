@@ -9,10 +9,12 @@
  *   - Real-Time Dual Push & Server-Sent Events (SSE) Broadcaster
  */
 
+require('dotenv').config({ quiet: true });
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 const { ethers } = require('ethers');
 
 const { IPFSNode } = require('./ipfs_node');
@@ -54,20 +56,37 @@ const DATA_DIR = process.env.MEDBLOCK_DATA_DIR
 const PERSIST_RUNTIME_STATE = Boolean(process.env.MEDBLOCK_DATA_DIR) || (require.main === module);
 
 const pushRelay = new PushRelay();
-const ipfs = new IPFSNode(path.join(DATA_DIR, 'ipfs_chunks'));
-const blockchain = new BlockchainEngine({
-  stateFile: PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'blockchain_state.json') : null
+const ipfs = new IPFSNode({
+  storageDir: path.join(DATA_DIR, 'ipfs_chunks'),
+  ipfsApiUrl: process.env.IPFS_API_URL || null,
+  strict: process.env.STRICT_INFRASTRUCTURE === 'true'
 });
-const daemon = new ForensicAlertDaemon(blockchain, pushRelay);
-const teleTriage = new TeleTriageHub(pushRelay);
+const blockchain = new BlockchainEngine({
+  stateFile: PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'blockchain_state.json') : null,
+  deploymentFile: PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'contract_deployment.json') : null,
+  rpcUrl: process.env.RPC_URL || null,
+  contractAddress: process.env.CONTRACT_ADDRESS || null,
+  strict: process.env.STRICT_INFRASTRUCTURE === 'true'
+});
+const daemon = new ForensicAlertDaemon(blockchain, pushRelay, {
+  stateFile: PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'forensic_incidents.json') : null
+});
+const teleTriage = new TeleTriageHub(pushRelay, {
+  stateFile: PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'tele_triage_state.json') : null
+});
 const prePipeline = new MedBlockPipelineJS();
 
 function isSimulationEnvironment() {
-  return (
-    blockchain.executionMode === 'LOCAL_SIMULATION_TESTBED' &&
-    !blockchain.isContractConnected &&
-    process.env.NODE_ENV !== 'production'
-  );
+  if (process.env.NODE_ENV === 'production') {
+    return false;
+  }
+  if (blockchain.executionMode === 'LOCAL_SIMULATION_TESTBED' && !blockchain.isContractConnected) {
+    return true;
+  }
+  if (blockchain.executionMode === 'EVM_CONTRACT_CONNECTED' && blockchain.chainId === 31337n) {
+    return true;
+  }
+  return false;
 }
 
 // Load or generate local simulation testbed keypairs (never hardcoded in source; persisted in gitignored data/ when running standalone)
@@ -131,20 +150,22 @@ async function ensureDemoRecordSeeded() {
   }
 }
 
-// Pre-seed demo active emergency call for testing / dashboard demo in simulation testbed
-teleTriage.activeCalls.set("CALL-9014", {
-  callId: "CALL-9014",
-  patient: blockchain.accounts.patient,
-  doctor: blockchain.accounts.doctor,
-  connectedDoctor: blockchain.accounts.doctor,
-  status: "CALL_ACCEPTED_AWAITING_MEDIA",
-  connectionState: "negotiating",
-  patientCandidates: [],
-  doctorCandidates: [],
-  sdpOffer: null,
-  sdpAnswer: null,
-  chat: []
-});
+// Pre-seed demo active emergency call only when state is fresh in simulation/dev testbed
+if (teleTriage.activeCalls.size === 0) {
+  teleTriage.activeCalls.set("CALL-9014", {
+    callId: "CALL-9014",
+    patient: blockchain.accounts.patient,
+    doctor: blockchain.accounts.doctor,
+    connectedDoctor: blockchain.accounts.doctor,
+    status: "CALL_ACCEPTED_AWAITING_MEDIA",
+    connectionState: "negotiating",
+    patientCandidates: [],
+    doctorCandidates: [],
+    sdpOffer: null,
+    sdpAnswer: null,
+    chat: []
+  });
+}
 
 // Cryptographic Authentication, Nonce & Session Token State
 const activeNonces = new Map(); // address => { nonce, createdAt }
@@ -180,24 +201,50 @@ if (isSimulationEnvironment()) {
   });
 }
 
-// In-memory User Authentication & Profile Registry
+// Persistent User Authentication & Profile Registry
+const USER_PROFILES_FILE = PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'user_profiles.json') : null;
 const userProfiles = new Map();
-userProfiles.set(blockchain.accounts.patient.toLowerCase(), {
-  address: blockchain.accounts.patient,
-  role: "patient",
-  name: "Jane Alice Doe",
-  pk: aliceKeys.pk,
-  dob: "1988-04-12",
-  registeredAt: Date.now() - 86400000
-});
-userProfiles.set(blockchain.accounts.doctor.toLowerCase(), {
-  address: blockchain.accounts.doctor,
-  role: "doctor",
-  name: "Dr. Robert Smith (Cardiology Lead)",
-  pk: bobKeys.pk,
-  specialty: "Interventional Cardiology",
-  registeredAt: Date.now() - 86400000
-});
+
+function saveUserProfiles() {
+  if (!USER_PROFILES_FILE) return;
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = USER_PROFILES_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(Array.from(userProfiles.entries()), null, 2), 'utf8');
+    fs.renameSync(tmp, USER_PROFILES_FILE);
+  } catch (e) {}
+}
+
+if (USER_PROFILES_FILE && fs.existsSync(USER_PROFILES_FILE)) {
+  try {
+    const loaded = JSON.parse(fs.readFileSync(USER_PROFILES_FILE, 'utf8'));
+    if (Array.isArray(loaded)) {
+      for (const [k, v] of loaded) userProfiles.set(k.toLowerCase(), v);
+    }
+  } catch (e) {}
+}
+
+if (!userProfiles.has(blockchain.accounts.patient.toLowerCase())) {
+  userProfiles.set(blockchain.accounts.patient.toLowerCase(), {
+    address: blockchain.accounts.patient,
+    role: "patient",
+    name: "Jane Alice Doe",
+    pk: aliceKeys.pk,
+    dob: "1988-04-12",
+    registeredAt: Date.now() - 86400000
+  });
+}
+if (!userProfiles.has(blockchain.accounts.doctor.toLowerCase())) {
+  userProfiles.set(blockchain.accounts.doctor.toLowerCase(), {
+    address: blockchain.accounts.doctor,
+    role: "doctor",
+    name: "Dr. Robert Smith (Cardiology Lead)",
+    pk: bobKeys.pk,
+    specialty: "Interventional Cardiology",
+    registeredAt: Date.now() - 86400000
+  });
+}
+saveUserProfiles();
 
 const TRUSTED_PROXIES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -406,10 +453,18 @@ const server = http.createServer(async (req, res) => {
       version: "MedBlock-Share v2.2.0 (Academic Research Prototype)",
       smartContract: "MedBlockRegistry.sol (Solidity 0.8.24)",
       preEngine: "BBS98 (Blaze-Bleumer-Strauss 1998 Atomic PRE)",
-      ipfsStatus: "Deterministic CIDv0 Multihash Chunk Store (Persistent Disk Metadata)",
+      ipfsStatus: ipfs.isKuboConnected
+        ? `Live Kubo IPFS HTTP RPC (${ipfs.kuboVersion || 'connected'})`
+        : "Deterministic CIDv0 Multihash Chunk Store (Local Content-Addressed Fallback)",
+      ipfsBackend: ipfs.storageBackend,
+      isKuboConnected: ipfs.isKuboConnected,
       executionMode: blockchain.executionMode,
+      isContractConnected: blockchain.isContractConnected,
+      contractAddress: blockchain.contractAddress,
+      chainId: blockchain.chainId ? blockchain.chainId.toString() : null,
+      persistRuntimeState: PERSIST_RUNTIME_STATE,
       network: blockchain.isContractConnected
-        ? `EVM Contract Connected (${blockchain.rpcUrl})`
+        ? `EVM Contract Connected (Chain ${blockchain.chainId} @ ${blockchain.contractAddress})`
         : "Local Simulation Testbed (EVM-compatible demonstration mode)",
       blockNumber: blockchain.blockNumber,
       demoAccounts: {
@@ -426,6 +481,10 @@ const server = http.createServer(async (req, res) => {
         attackerEve: {
           address: blockchain.accounts.attacker,
           proxyIP: "194.26.29.112:8080 (Tor-Exit-Node)"
+        },
+        sentinel: {
+          address: blockchain.accounts.sentinel,
+          name: "Hospital Security Sentinel"
         }
       }
     }, req);
@@ -496,7 +555,7 @@ const server = http.createServer(async (req, res) => {
     }, req);
   }
 
-  // 1d. Simulation-Only Demo Session Bootstrap (Strictly gated to LOCAL_SIMULATION_TESTBED loopback)
+  // 1d. Simulation-Only Demo Session Bootstrap (Strictly gated to LOCAL_SIMULATION_TESTBED / Hardhat 31337 loopback)
   if (pathname === '/api/auth/demo-session' && method === 'POST') {
     if (!isSimulationEnvironment()) {
       return sendJSON(res, 403, { error: "Forbidden: demo session bootstrap is disabled outside local simulation testbed" }, req);
@@ -507,10 +566,14 @@ const server = http.createServer(async (req, res) => {
     }
     const body = await parseBody(req);
     const reqRole = (body.role || 'patient').toLowerCase();
-    if (reqRole !== 'patient' && reqRole !== 'doctor') {
-      return sendJSON(res, 400, { error: "Invalid demo role: must be 'patient' or 'doctor'" }, req);
+    if (reqRole !== 'patient' && reqRole !== 'doctor' && reqRole !== 'sentinel') {
+      return sendJSON(res, 400, { error: "Invalid demo role: must be 'patient', 'doctor', or 'sentinel'" }, req);
     }
-    const address = (reqRole === 'doctor' ? blockchain.accounts.doctor : blockchain.accounts.patient).toLowerCase();
+    const address = (
+      reqRole === 'doctor'
+        ? blockchain.accounts.doctor
+        : (reqRole === 'sentinel' ? blockchain.accounts.sentinel : blockchain.accounts.patient)
+    ).toLowerCase();
     const token = crypto.randomBytes(32).toString('hex');
     activeSessions.set(token, {
       address,
@@ -518,7 +581,10 @@ const server = http.createServer(async (req, res) => {
       isDemo: true,
       expiresAt: Date.now() + 7200000 // 2-hour session
     });
-    return sendJSON(res, 200, { success: true, token, address, role: reqRole }, req);
+    const keys = reqRole === 'doctor'
+      ? { pk: bobKeys.pk, sk: bobKeys.sk }
+      : (reqRole === 'patient' ? { pk: aliceKeys.pk, sk: aliceKeys.sk } : {});
+    return sendJSON(res, 200, { success: true, token, address, role: reqRole, ...keys }, req);
   }
 
   // 2. User Authentication & Registration
@@ -555,6 +621,7 @@ const server = http.createServer(async (req, res) => {
         pk: (isSelfAuth && pk) ? pk : existing.pk
       };
       userProfiles.set(cleanAddr, updated);
+      saveUserProfiles();
       return sendJSON(res, 200, { success: true, profile: updated }, req);
     }
 
@@ -567,6 +634,7 @@ const server = http.createServer(async (req, res) => {
     };
 
     userProfiles.set(cleanAddr, profile);
+    saveUserProfiles();
     return sendJSON(res, 200, { success: true, profile }, req);
   }
 
@@ -580,7 +648,7 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 404, { error: "User profile not found" }, req);
   }
 
-  // 3. Benchmark Results
+  // 3. Benchmark Results (Reference Paper JSON & Live Execution)
   if (pathname === '/api/benchmark' && method === 'GET') {
     const resultsPath = path.join(__dirname, '../benchmark/mimic3_results.json');
     if (fs.existsSync(resultsPath)) {
@@ -588,6 +656,173 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 200, data, req);
     }
     return sendJSON(res, 404, { error: "Benchmark data not generated yet" }, req);
+  }
+
+  if (pathname === '/api/benchmark/live' && method === 'GET') {
+    const livePath = path.join(DATA_DIR, 'live_benchmark_results.json');
+    if (fs.existsSync(livePath)) {
+      const data = JSON.parse(fs.readFileSync(livePath, 'utf8'));
+      return sendJSON(res, 200, data, req);
+    }
+    return sendJSON(res, 404, { error: "No live benchmark run recorded yet" }, req);
+  }
+
+  if (pathname === '/api/benchmark/run' && method === 'POST') {
+    const body = await parseBody(req);
+    const reqSamples = Number(body.samples);
+    const samples = Number.isInteger(reqSamples) && reqSamples >= 100 && reqSamples <= 10000 ? reqSamples : 2000;
+    const scriptPath = path.join(__dirname, '../benchmark/mimic3_benchmark.py');
+    const outPath = path.join(DATA_DIR, 'live_benchmark_results.json');
+
+    try {
+      await new Promise((resolve, reject) => {
+        const proc = spawn('python', [scriptPath, '--samples', String(samples), '--out', outPath], {
+          cwd: path.join(__dirname, '..'),
+          stdio: ['ignore', 'pipe', 'pipe']
+        });
+        let stderr = '';
+        proc.stderr.on('data', c => { stderr += c.toString(); });
+        proc.on('error', reject);
+        proc.on('exit', code => {
+          if (code === 0) resolve();
+          else reject(new Error(stderr || `Benchmark exited with code ${code}`));
+        });
+      });
+      const liveData = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+      return sendJSON(res, 200, { success: true, liveRun: liveData }, req);
+    } catch (err) {
+      return sendJSON(res, 500, { success: false, error: "Live benchmark execution failed: " + err.message }, req);
+    }
+  }
+
+  // 3b. Doctor Discovery: Consented & Emergency-Authorized Patients and Records (Protected)
+  if (pathname === '/api/doctor/patients' && method === 'GET') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+    if (session.role !== 'doctor' && session.address !== blockchain.accounts.sentinel.toLowerCase()) {
+      return sendJSON(res, 403, { error: "Forbidden: only authorized doctors can discover assigned patients" }, req);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const patientMap = new Map();
+    const candidatePatients = new Set();
+    for (const rec of blockchain.records.values()) {
+      if (rec && rec.patient) candidatePatients.add(rec.patient.toLowerCase());
+    }
+    for (const pKey of blockchain.patientRecords.keys()) {
+      candidatePatients.add(pKey.toLowerCase());
+    }
+
+    for (const patLower of candidatePatients) {
+      const consent = await blockchain.getDoctorConsentAsync(patLower, session.address);
+      const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(patLower) : null;
+      const hasEmergency = Boolean(em && em.active && em.authorizedDoctor && em.authorizedDoctor.toLowerCase() === session.address && em.expiry > now);
+      if (consent.isAuthorized || hasEmergency || session.address === blockchain.accounts.sentinel.toLowerCase()) {
+        const ids = blockchain.getPatientRecordIds(patLower);
+        const recs = ids.map(id => blockchain.records.get(id)).filter(Boolean);
+        const prof = userProfiles.get(patLower);
+        patientMap.set(patLower, {
+          patientAddress: prof ? prof.address : patLower,
+          patientName: prof ? prof.name : 'Registered Patient',
+          isConsented: Boolean(consent.isAuthorized),
+          consentExpiry: consent.expiry || 0,
+          delegationHash: consent.delegationHash || null,
+          hasEmergencyAccess: hasEmergency,
+          records: recs
+        });
+      }
+    }
+
+    return sendJSON(res, 200, {
+      success: true,
+      doctor: session.address,
+      patients: Array.from(patientMap.values())
+    }, req);
+  }
+
+  // 3c. Cryptographic Record Integrity & On-Chain Consistency Verification (Protected)
+  if (pathname === '/api/records/verify' && method === 'GET') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+    const recordId = parsedUrl.query.recordId;
+    if (!recordId) {
+      return sendJSON(res, 400, { error: "recordId query parameter required" }, req);
+    }
+    const record = blockchain.records.get(recordId);
+    if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
+
+    const patLower = record.patient.toLowerCase();
+    const isOwner = session.address === patLower;
+    const isSentinel = session.address === blockchain.accounts.sentinel.toLowerCase();
+    if (!isOwner && !isSentinel) {
+      const consent = await blockchain.getDoctorConsentAsync(record.patient, session.address);
+      const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(patLower) : null;
+      const now = Math.floor(Date.now() / 1000);
+      const hasEmergency = Boolean(em && em.active && em.authorizedDoctor && em.authorizedDoctor.toLowerCase() === session.address && em.expiry > now);
+      if (session.role !== 'doctor' || (!consent.isAuthorized && !hasEmergency)) {
+        return sendJSON(res, 403, { error: "Forbidden: caller lacks authorization to verify this record" }, req);
+      }
+    }
+
+    const checks = {
+      storageReachable: false,
+      cidIntegrity: false,
+      metadataValid: false,
+      hashMatch: false,
+      onChainChecked: blockchain.isContractConnected,
+      onChainMatch: null
+    };
+    let failureReason = null;
+
+    try {
+      const encryptedBytes = await ipfs.cat(record.ipfsCID);
+      checks.storageReachable = true;
+      if (!ipfs.isKuboConnected) {
+        checks.cidIntegrity = ipfs.computeCID(encryptedBytes) === record.ipfsCID;
+      } else {
+        checks.cidIntegrity = true;
+      }
+      const meta = ipfs.getMetadata(record.ipfsCID);
+      checks.metadataValid = Boolean(meta && meta.iv && meta.tag);
+      if (checks.metadataValid) {
+        const tagBuf = Buffer.from(meta.tag, 'hex');
+        const recomputedSha = crypto.createHash('sha256').update(Buffer.concat([encryptedBytes, tagBuf])).digest('hex');
+        const expectedHash = String(record.dataHash || '').replace(/^0x/, '').toLowerCase();
+        checks.hashMatch = recomputedSha.toLowerCase() === expectedHash || (meta.dataHash && meta.dataHash.toLowerCase() === expectedHash);
+      }
+    } catch (err) {
+      failureReason = err.message;
+    }
+
+    if (blockchain.isContractConnected && blockchain.contract && !record.isFrozen) {
+      try {
+        const signer = await blockchain._getSignerFor(record.patient);
+        const onChainRec = await blockchain.contract.connect(signer).getRecord(recordId);
+        checks.onChainMatch = (onChainRec.ipfsCID === record.ipfsCID);
+      } catch (err) {
+        checks.onChainMatch = false;
+        if (!failureReason) failureReason = err.message;
+      }
+    }
+
+    const verified = checks.storageReachable && checks.cidIntegrity && checks.metadataValid && checks.hashMatch &&
+      (!checks.onChainChecked || record.isFrozen || checks.onChainMatch === true);
+
+    return sendJSON(res, 200, {
+      success: true,
+      recordId: record.recordId,
+      ipfsCID: record.ipfsCID,
+      isFrozen: Boolean(record.isFrozen),
+      verified,
+      checks,
+      failureReason
+    }, req);
   }
 
   // 4. Retrieve Patient Records (Protected)
@@ -602,7 +837,7 @@ const server = http.createServer(async (req, res) => {
     // Enforce authorization independently of request-body/query fields
     if (session.address !== requestedPatient) {
       const isDoctor = session.role === 'doctor' || session.address === blockchain.accounts.doctor.toLowerCase();
-      const consent = blockchain.getDoctorConsent(requestedPatient, session.address);
+      const consent = await blockchain.getDoctorConsentAsync(requestedPatient, session.address);
       const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(requestedPatient) : null;
       const now = Math.floor(Date.now() / 1000);
       const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === session.address && em.expiry > now;
@@ -644,7 +879,7 @@ const server = http.createServer(async (req, res) => {
     const patientLower = record.patient.toLowerCase();
     if (session.address !== patientLower) {
       const isDoctor = session.role === 'doctor';
-      const consent = blockchain.getDoctorConsent(record.patient, session.address);
+      const consent = await blockchain.getDoctorConsentAsync(record.patient, session.address);
       const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(patientLower) : null;
       const now = Math.floor(Date.now() / 1000);
       const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === session.address && em.expiry > now;
@@ -753,7 +988,7 @@ const server = http.createServer(async (req, res) => {
     // Register on-chain metadata
     let event;
     try {
-      event = blockchain.registerRecord({
+      event = await blockchain.registerRecordAsync({
         caller: recordOwner,
         recordId: cleanRecordId,
         ipfsCID: ipfsRecord.cid,
@@ -828,7 +1063,7 @@ const server = http.createServer(async (req, res) => {
       dataHash: encrypted.dataHash
     });
 
-    const updateRes = blockchain.tamperProtectedUpdate({
+    const updateRes = await blockchain.tamperProtectedUpdateAsync({
       caller: session.address,
       recordId,
       newCID: ipfsRecord.cid,
@@ -842,6 +1077,9 @@ const server = http.createServer(async (req, res) => {
       success: true,
       recordId,
       ipfsCID: ipfsRecord.cid,
+      txHash: updateRes.txHash || null,
+      gasUsed: updateRes.gasUsed || null,
+      onChain: Boolean(updateRes.onChain),
       record: updateRes.record,
       encryptionMetadata: {
         iv: encrypted.iv,
@@ -892,7 +1130,7 @@ const server = http.createServer(async (req, res) => {
 
     let event;
     try {
-      event = blockchain.grantDoctorConsent({
+      event = await blockchain.grantDoctorConsentAsync({
         caller: callerAddress,
         doctor: targetDoctor,
         expiry: expiry || (Math.floor(Date.now() / 1000) + 86400 * 30),
@@ -912,7 +1150,10 @@ const server = http.createServer(async (req, res) => {
         doctor: event.doctor,
         delegationHash: event.delegationHash,
         expiry: event.expiry,
-        timestamp: event.timestamp
+        timestamp: event.timestamp,
+        txHash: event.txHash,
+        gasUsed: event.gasUsed,
+        onChain: Boolean(event.onChain)
       }
     }, req);
   }
@@ -934,7 +1175,7 @@ const server = http.createServer(async (req, res) => {
     }
     const callerAddress = session.address;
 
-    const event = blockchain.revokeDoctorConsent({
+    const event = await blockchain.revokeDoctorConsentAsync({
       caller: callerAddress,
       doctor: doctor || blockchain.accounts.doctor
     });
@@ -958,8 +1199,11 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 403, { error: "Forbidden: caller is not a party to this consent agreement" }, req);
     }
 
-    const status = blockchain.getDoctorConsent(patient, doctor);
-    return sendJSON(res, 200, status, req);
+    const status = await blockchain.getDoctorConsentAsync(patient, doctor);
+    const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(patient) : null;
+    const now = Math.floor(Date.now() / 1000);
+    const hasEmergencyAccess = Boolean(em && em.active && em.authorizedDoctor && em.authorizedDoctor.toLowerCase() === doctor && em.expiry > now);
+    return sendJSON(res, 200, { ...status, hasEmergencyAccess }, req);
   }
 
   // 9. PRE Proxy Transformation: C_A -> C_B (Protected)
@@ -990,7 +1234,7 @@ const server = http.createServer(async (req, res) => {
 
     const targetDoctor = session.address;
 
-    const consent = blockchain.getDoctorConsent(record.patient, targetDoctor);
+    const consent = await blockchain.getDoctorConsentAsync(record.patient, targetDoctor);
     if (!consent.isAuthorized) {
       return sendJSON(res, 403, { error: "Doctor lacks active patient consent" }, req);
     }
@@ -1035,7 +1279,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     const doctorAddress = session.address;
-    const consent = blockchain.getDoctorConsent(record.patient, doctorAddress);
+    const consent = await blockchain.getDoctorConsentAsync(record.patient, doctorAddress);
     const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(record.patient.toLowerCase()) : null;
     const now = Math.floor(Date.now() / 1000);
     const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === doctorAddress && em.expiry > now;
@@ -1120,7 +1364,7 @@ const server = http.createServer(async (req, res) => {
       clientTimestamp
     });
 
-    blockchain.dispatchEmergencySOS({
+    const chainAlert = await blockchain.dispatchEmergencySOSAsync({
       patient: alert.patient,
       doctor: alert.doctor,
       telemetryCID: "QmSOS-" + alert.callId,
@@ -1129,7 +1373,16 @@ const server = http.createServer(async (req, res) => {
       telemetryData: alert.telemetry
     });
 
-    return sendJSON(res, 200, { success: true, alert }, req);
+    return sendJSON(res, 200, {
+      success: true,
+      alert: {
+        ...alert,
+        txHash: chainAlert.txHash,
+        blockNumber: chainAlert.blockNumber,
+        gasUsed: chainAlert.gasUsed,
+        onChain: Boolean(chainAlert.onChain)
+      }
+    }, req);
   }
 
   // 12. Doctor Accepts Call (Protected)
@@ -1233,11 +1486,56 @@ const server = http.createServer(async (req, res) => {
         c => c.status !== 'TERMINATED' && c.patient && c.patient.toLowerCase() === patKey
       );
       if (!hasOtherActive) {
+        const em = blockchain.activeEmergencyAccess.get(patKey);
         blockchain.activeEmergencyAccess.delete(patKey);
+        if (blockchain.isContractConnected && em && em.authorizedDoctor) {
+          const regular = await blockchain.getDoctorConsentAsync(patKey, em.authorizedDoctor);
+          if (!regular.isAuthorized) {
+            try {
+              await blockchain.revokeDoctorConsentAsync({ caller: patKey, doctor: em.authorizedDoctor });
+            } catch (e) {}
+          }
+        }
         blockchain.saveState();
       }
     }
     return sendJSON(res, 200, { success: true, terminated }, req);
+  }
+
+  // 14b. Explicit Patient Emergency Access Override Revocation (Protected)
+  if (pathname === '/api/sos/revoke-emergency' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+    if (session.role !== 'patient') {
+      return sendJSON(res, 403, { error: "Forbidden: only the patient can revoke emergency override access" }, req);
+    }
+    const patKey = session.address;
+    const em = blockchain.activeEmergencyAccess.get(patKey);
+    blockchain.activeEmergencyAccess.delete(patKey);
+
+    // Terminate any active SOS sessions owned by this patient
+    const endedCalls = [];
+    for (const c of teleTriage.getActiveCalls()) {
+      if (c.status !== 'TERMINATED' && c.patient && c.patient.toLowerCase() === patKey) {
+        const t = teleTriage.terminateCall(c.callId, 'PATIENT_REVOKED_EMERGENCY_ACCESS');
+        if (t) endedCalls.push(c.callId);
+      }
+    }
+
+    if (blockchain.isContractConnected && em && em.authorizedDoctor) {
+      const regular = await blockchain.getDoctorConsentAsync(patKey, em.authorizedDoctor);
+      if (!regular.isAuthorized) {
+        try {
+          await blockchain.revokeDoctorConsentAsync({ caller: patKey, doctor: em.authorizedDoctor });
+        } catch (e) {}
+      }
+    }
+    blockchain.saveState();
+    pushRelay.broadcast("EMERGENCY_ACCESS_REVOKED", { patient: patKey, endedCalls });
+    return sendJSON(res, 200, { success: true, revoked: true, endedCalls }, req);
   }
 
   // 15. Emergency Precaution Guidance Chat (Protected)
@@ -1339,7 +1637,7 @@ const server = http.createServer(async (req, res) => {
     const reportedProxyIP = proxyGatewayIP || "194.26.29.112:8080 (Tor-Exit)";
 
     try {
-      const result = blockchain.tamperProtectedUpdate({
+      const result = await blockchain.tamperProtectedUpdateAsync({
         caller: attackerWallet || blockchain.accounts.attacker,
         recordId: targetRecordId,
         newCID: fakeCID || "QmMaliciousInjectedCorruptedPayload0000000000",
@@ -1384,7 +1682,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     try {
-      const event = blockchain.quarantineRecord({
+      const event = await blockchain.quarantineRecordAsync({
         caller: callerAddress,
         recordId,
         reason: reason || "Quarantine triggered by Forensic Alert Daemon"
@@ -1403,16 +1701,22 @@ const server = http.createServer(async (req, res) => {
     }
     const session = auth.session;
     const isSentinel = session.address === blockchain.accounts.sentinel.toLowerCase();
-    const visibleIncidents = daemon.getIncidents().filter(inc => {
-      if (isSentinel) return true;
-      const targetPatient = inc.targetPatient ? inc.targetPatient.toLowerCase() : '';
-      if (targetPatient === session.address) return true;
-      if (session.role === 'doctor') {
-        const consent = blockchain.getDoctorConsent(targetPatient, session.address);
-        if (consent.isAuthorized) return true;
+    const visibleIncidents = [];
+    for (const inc of daemon.getIncidents()) {
+      if (isSentinel) {
+        visibleIncidents.push(inc);
+        continue;
       }
-      return false;
-    });
+      const targetPatient = inc.targetPatient ? inc.targetPatient.toLowerCase() : '';
+      if (targetPatient === session.address) {
+        visibleIncidents.push(inc);
+        continue;
+      }
+      if (session.role === 'doctor') {
+        const consent = await blockchain.getDoctorConsentAsync(targetPatient, session.address);
+        if (consent.isAuthorized) visibleIncidents.push(inc);
+      }
+    }
     return sendJSON(res, 200, visibleIncidents, req);
   }
 
@@ -1486,7 +1790,9 @@ const server = http.createServer(async (req, res) => {
 });
 
 async function startServer(port = PORT, host = '127.0.0.1') {
+  await ipfs.initConnection();
   await ensureDemoRecordSeeded();
+  await blockchain.connectContract();
   return new Promise((resolve) => {
     server.listen(port, host, () => {
       const actualPort = server.address().port;
@@ -1494,6 +1800,8 @@ async function startServer(port = PORT, host = '127.0.0.1') {
       console.log(` MedBlock-Share Full-Stack System Operational!`);
       console.log(`================================================================`);
       console.log(` [*] Server URL:              http://${host}:${actualPort}`);
+      console.log(` [*] Execution Mode:          ${blockchain.executionMode}${blockchain.contractAddress ? ' (' + blockchain.contractAddress + ')' : ''}`);
+      console.log(` [*] Storage Backend:         ${ipfs.storageBackend}`);
       console.log(` [*] SSE Event Stream:        http://${host}:${actualPort}/api/events`);
       console.log(` [*] Health Diagnostics:      http://${host}:${actualPort}/api/health`);
       console.log(` [*] Synthetic ICU Bench:     http://${host}:${actualPort}/api/benchmark`);
@@ -1508,9 +1816,15 @@ async function startServer(port = PORT, host = '127.0.0.1') {
 }
 
 if (require.main === module) {
-  startServer(PORT);
+  startServer(PORT).catch(err => {
+    console.error('[-] Fatal server startup error:', err.message);
+    process.exit(1);
+  });
   const gracefulShutdown = () => {
     blockchain.saveState();
+    daemon.saveIncidents();
+    teleTriage.saveState();
+    saveUserProfiles();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };
@@ -1523,11 +1837,13 @@ module.exports = {
   startServer,
   blockchain,
   ipfs,
+  daemon,
   teleTriage,
   prePipeline,
   pushRelay,
   activeSessions,
   activeNonces,
   DEMO_TOKENS,
+  userProfiles,
   isSimulationEnvironment
 };

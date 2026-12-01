@@ -64,7 +64,7 @@ def generate_synthetic_record(patient_idx: int) -> dict:
         "data_classification": "SYNTHETIC_DEMO_DATA"
     }
 
-def run_benchmark(sample_size: int = 10000):
+def run_benchmark(sample_size: int = 10000, out_file: str = None):
     print("=" * 80)
     print(f" MedBlock-Share: Synthetic ICU-Like Clinical Scenario Benchmark ({sample_size} Records)")
     print(" Evaluating Cryptographic Pipeline, Genuine Latency, and Gas/Storage Economics")
@@ -417,7 +417,8 @@ def run_benchmark(sample_size: int = 10000):
         ]
     }
 
-    out_path = os.path.join(os.path.dirname(__file__), "mimic3_results.json")
+    out_path = os.path.abspath(out_file) if out_file else os.path.join(os.path.dirname(__file__), "mimic3_results.json")
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(results, f, indent=2)
 
@@ -426,4 +427,9 @@ def run_benchmark(sample_size: int = 10000):
     return results
 
 if __name__ == "__main__":
-    run_benchmark(10000)
+    import argparse
+    parser = argparse.ArgumentParser(description="MedBlock-Share Synthetic ICU Benchmark")
+    parser.add_argument("--samples", type=int, default=10000)
+    parser.add_argument("--out", type=str, default=None)
+    args = parser.parse_args()
+    run_benchmark(sample_size=args.samples, out_file=args.out)

@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-v24.13.1-green.svg)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Hardhat](https://img.shields.io/badge/Hardhat-2.22.18-yellow.svg)](https://hardhat.org/)
-[![Tests](https://img.shields.io/badge/Tests-46%20Automated%20Tests%20Passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-54%20Automated%20Tests%20Passed-brightgreen.svg)]()
 
 > **Academic Research & Engineering Implementation**  
 > **Repository:** `https://github.com/sajeevnetworksolutions-lgtm/MedBlock-Share`  
@@ -149,25 +149,35 @@ Evaluated against 10,000 synthetic patient records generated under a **Synthetic
 
 ```
 MedBlock-Share/
+├── client/
+│   └── public/
+│       ├── index.html              # Light-mode single-page clinical web dashboard
+│       └── js/bbs98_client.js      # Browser WebCrypto AES-256-GCM + BBS98 PRE client
 ├── contracts/
 │   └── MedBlockRegistry.sol        # Solidity 0.8.24 registry & tamper defense guard
 ├── crypto_pre/
 │   ├── bbs98.js                    # Node.js BigInt BBS98 PRE & AES-256-GCM engine
 │   └── bbs98_pre.py                # Python 3.11 BBS98 PRE engine with subgroup validation
 ├── server/
-│   ├── app_server.js               # Integrated Express/HTTP REST API & SSE server
-│   ├── blockchain_engine.js        # EVM transaction engine & event broadcaster
-│   └── ipfs_node.js                # Distributed IPFS chunk store & multihash CID generator
+│   ├── app_server.js               # Integrated HTTP REST API & SSE push server
+│   ├── blockchain_engine.js        # Solidity EVM JSON-RPC + local simulation engine
+│   └── ipfs_node.js                # Kubo IPFS HTTP RPC + local CIDv0 disk fallback adapter
 ├── tele_triage/
-│   └── tele_triage_hub.js          # WebRTC signaling, session lifecycle & precaution chat
+│   └── tele_triage_hub.js          # Persistent WebRTC signaling & precaution chat hub
 ├── daemon/
-│   └── forensic_daemon.js          # Ingress RPC packet watchdog, GeoIP2 & Tor exit filter
+│   └── forensic_daemon.js          # Persistent ingress watchdog, GeoIP2 & dual alerts
 ├── benchmark/
 │   ├── mimic3_benchmark.py         # 10,000 record benchmark harness
-│   └── mimic3_results.json         # Raw persisted benchmark measurements
+│   └── mimic3_results.json         # Reference persisted benchmark measurements
+├── scripts/
+│   ├── deploy.js                   # Hardhat MedBlockRegistry deployment script
+│   ├── start_local_stack.js        # Starts local Hardhat EVM node + app server
+│   └── verify_direct.js            # Direct module assertion pipeline
 ├── test/
 │   ├── comprehensive_suite.test.js # 20 automated unit/integration/crypto/contract tests
-│   ├── e2e_server_pipeline.test.js # 21 live server HTTP pipeline tests
+│   ├── e2e_server_pipeline.test.js # 23 live server HTTP, crypto, & Kubo/restart tests
+│   ├── evm_integration.test.js     # Real Hardhat JSON-RPC Solidity integration test
+│   ├── medblock.test.js            # 10 Hardhat EVM smart contract tests
 │   └── test_cross_crypto.py        # Python <-> Node.js cross-language crypto test
 ├── docs/
 │   ├── RESEARCH_PAPER.md           # Full 12-section research paper manuscript
@@ -175,9 +185,11 @@ MedBlock-Share/
 │   └── PAPER_CORRECTIONS.md        # Itemized scientific audit corrections log
 ├── AUDIT_RESULTS/
 │   └── FINAL_DELIVERY/             # Complete 8-document final audit delivery package
+├── .env.example                    # Environment configuration template (RPC, IPFS, PORT)
+├── docker-compose.yml              # Containerized Kubo IPFS + Hardhat EVM + App stack
 ├── hardhat.config.js               # Hardhat configuration (Solidity 0.8.24, viaIR: true)
 ├── package.json                    # Node.js dependencies & scripts
-└── start_server.bat                # Windows 1-click startup launcher
+└── start_server.bat                # Windows 1-click full Hardhat EVM + server launcher
 ```
 
 ---
@@ -188,14 +200,18 @@ MedBlock-Share/
 - Node.js v18+ or v24+
 - Python 3.10+ or 3.11+
 - Hardhat 2.22+
+- *(Optional)* Docker Desktop for running a live containerized Kubo IPFS daemon (`ipfs/kubo`)
 
-### Step 1: Install Dependencies
+### Step 1: Install Dependencies & Configure Environment
 ```bash
 # Node.js dependencies
 npm install
 
 # Python dependencies
 pip install cryptography sympy fastapi uvicorn
+
+# Optional: customize environment (copy template and edit RPC_URL / IPFS_API_URL)
+cp .env.example .env
 ```
 
 ### Step 2: Compile Smart Contracts
@@ -206,42 +222,53 @@ npx hardhat compile
 
 ### Step 3: Run the Complete Test Suite
 ```bash
-# 1. Full-Stack Automated Tests (41 tests: 41 passed, 0 failed)
-node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
-# Or simply: npm test
+# 1. Full-Stack Unit & HTTP E2E Suite (43 tests: 43 passed, 0 failed)
+npm test
 
-# 2. Hardhat EVM Contract Tests (10 tests: 10 passed, 0 failed, 30,652 gas verified)
+# 2. Live Solidity JSON-RPC Integration Test (Hardhat Node + MedBlockRegistry.sol)
+npm run test:evm
+
+# 3. Hardhat In-Process EVM Contract Tests (10 tests: 10 passed, 30,652 gas verified)
 npx hardhat test
 
-# 3. Python <-> Node.js Cross-Language Cryptography Test
-python test/test_cross_crypto.py
+# 4. Python <-> Node.js Cross-Language Cryptography Test
+npm run test:crypto
 
-# 4. Direct Architecture Verification Pipeline
+# 5. Direct Architecture Verification Pipeline
 node scripts/verify_direct.js
 
-# 5. Python BBS98 PRE Engine Self-Test
-python crypto_pre/bbs98_pre.py
-
-# 6. JavaScript BBS98 Engine Self-Test
-node crypto_pre/bbs98.js
-
-# 7. Synthetic ICU-Like Scenario Benchmark (10,000 Records)
-python benchmark/mimic3_benchmark.py
+# 6. Synthetic ICU-Like Scenario Benchmark (10,000 Records)
+npm run benchmark
 ```
-*(Combined, 51 automated test cases pass with 0 failures across the automated suites).*
+*(Combined, 54 automated test cases pass with 0 failures across Suites 1–3.)*
 
 ### Step 4: Start the Live Application
+
+**Option A — Full Integrated Solidity EVM Stack (Recommended):**
+Starts a local Hardhat EVM JSON-RPC node (`127.0.0.1:8545`), deploys `MedBlockRegistry.sol`, and starts the unified application server (`http://localhost:4000`) in `EVM_CONTRACT_CONNECTED` mode:
 ```bash
-# Windows:
+# Windows 1-Click:
 start_server.bat
 
-# Linux / macOS / CLI:
-node server/app_server.js
+# Cross-platform CLI:
+npm run start:evm
 ```
-Open **`http://localhost:4000`** in any WebRTC-compatible browser to access:
-- **Patient Portal:** Record encryption, IPFS CID anchoring, BBS98 consent delegation, and 1-Click SOS.
-- **Doctor Portal:** Delegated record decryption, WebRTC signaling room, and precaution guidance.
-- **Security Console:** Live on-chain audit stream, tamper attack simulation, and GeoIP ingress tracking.
+
+**Option B — With Live Containerized Kubo IPFS + Hardhat EVM (Docker Compose):**
+```bash
+docker compose up -d
+```
+
+**Option C — Standalone Local Simulation Mode (No External EVM Node):**
+```bash
+npm start
+```
+
+Open **`http://localhost:4000`** in any WebRTC-compatible browser (Light Mode interface) to access:
+- **Patient Vault:** Browser WebCrypto AES-256-GCM encryption & file upload, BBS98 keypair rotation, owner self-decryption, authorized record updates, integrity verification, consent/emergency revocation, and 1-Click SOS with WebRTC signaling.
+- **Doctor Tele-Triage:** Independent consented/emergency patient discovery, bidirectional WebRTC clinician console & precaution chat, proxy re-encryption transformation (`C_A -> C_B`), and client-side record decryption.
+- **Tamper Forensics:** On-chain/simulated tamper simulation, record integrity verification, persistent incident attribution feed, and 1-click record quarantine.
+- **Synthetic ICU Benchmark:** Persisted reference dataset metrics (`benchmark/mimic3_results.json`) plus 1-click live reproducible Python benchmark execution.
 
 ---
 

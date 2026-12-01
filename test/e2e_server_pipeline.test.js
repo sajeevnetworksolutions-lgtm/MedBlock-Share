@@ -1035,6 +1035,243 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     }
   });
 
+  await t.test('11d. Browser Client Crypto Interop, Doctor Discovery, Record Verify, Emergency Revoke & Benchmark Run', async () => {
+    const clientCryptoPath = path.join(__dirname, '../client/public/js/bbs98_client.js');
+    require(clientCryptoPath);
+    assert.ok(globalThis.MedBlockCrypto, 'Browser crypto module must expose MedBlockCrypto');
+
+    const { MedBlockCryptoClient } = globalThis.MedBlockCrypto;
+    const browserCrypto = new MedBlockCryptoClient();
+    const pipeline = new MedBlockPipelineJS();
+
+    // Isolated synthetic wallets using browser client crypto
+    const patW = ethers.Wallet.createRandom();
+    const docW = ethers.Wallet.createRandom();
+    const patKeys = browserCrypto.bbs98.generateKeypair();
+    const docKeys = browserCrypto.bbs98.generateKeypair();
+
+    await httpRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      body: { address: patW.address, role: 'patient', name: 'Browser Crypto Patient', pk: patKeys.pk }
+    });
+    await httpRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      body: { address: docW.address, role: 'doctor', name: 'Browser Crypto Doctor', pk: docKeys.pk }
+    });
+
+    async function authLogin(w) {
+      const n = await httpRequest({ path: `/api/auth/nonce?address=${w.address}` });
+      const sig = await w.signMessage(`MedBlock-Share Authentication Nonce: ${n.json.nonce}`);
+      const l = await httpRequest({ path: '/api/auth/login', method: 'POST', body: { address: w.address, signature: sig, nonce: n.json.nonce } });
+      return l.json.token;
+    }
+
+    const patTok = await authLogin(patW);
+    const docTok = await authLogin(docW);
+
+    // 1. Encrypt payload strictly via browser crypto client (zero plaintext sent to server)
+    const msgText = 'BROWSER_CRYPTO_INTEROP_PAYLOAD: SpO2=98%, HR=74 bpm';
+    const encPayload = await browserCrypto.encryptMedicalRecord(new TextEncoder().encode(msgText), patKeys.pk);
+    const recId = 'EHR-BROWSER-' + Date.now();
+    const upRes = await httpRequest({
+      path: '/api/records/upload',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patTok}` },
+      body: { recordId: recId, recordType: 'CLINICAL_LAB_REPORT_PDF', encryptedPayload: encPayload }
+    });
+    assert.equal(upRes.status, 200);
+    assert.equal(upRes.json.success, true);
+
+    // 2. Verify Record Integrity endpoint
+    const verRes = await httpRequest({
+      path: `/api/records/verify?recordId=${encodeURIComponent(recId)}`,
+      headers: { 'Authorization': `Bearer ${patTok}` }
+    });
+    assert.equal(verRes.status, 200);
+    assert.equal(verRes.json.verified, true);
+    assert.equal(verRes.json.checks.cidIntegrity, true);
+    assert.equal(verRes.json.checks.hashMatch, true);
+
+    // 3. Owner browser self-decryption + doctor discovery before/after consent
+    const preDisc = await httpRequest({ path: '/api/doctor/patients', headers: { 'Authorization': `Bearer ${docTok}` } });
+    assert.equal(preDisc.status, 200);
+    assert.ok(!preDisc.json.patients.some(p => p.patientAddress.toLowerCase() === patW.address.toLowerCase()));
+
+    const rk = browserCrypto.bbs98.generateRekey(patKeys.sk, docKeys.sk);
+    const grantRes = await httpRequest({
+      path: '/api/consent/grant',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patTok}` },
+      body: { doctor: docW.address, reEncryptionKey: rk }
+    });
+    assert.equal(grantRes.status, 200);
+
+    const postDisc = await httpRequest({ path: '/api/doctor/patients', headers: { 'Authorization': `Bearer ${docTok}` } });
+    assert.equal(postDisc.status, 200);
+    const discoveredPat = postDisc.json.patients.find(p => p.patientAddress.toLowerCase() === patW.address.toLowerCase());
+    assert.ok(discoveredPat, 'Doctor must discover newly consented patient');
+    assert.ok(discoveredPat.records.some(r => r.recordId === recId));
+
+    // 4. Proxy transform -> Ciphertext fetch -> Browser doctor decryption
+    const ptRes = await httpRequest({
+      path: '/api/crypto/proxy-transform',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${docTok}` },
+      body: { recordId: recId }
+    });
+    assert.equal(ptRes.status, 200);
+    const ctRes = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${encodeURIComponent(recId)}`,
+      headers: { 'Authorization': `Bearer ${docTok}` }
+    });
+    assert.equal(ctRes.status, 200);
+
+    const docPlain = await browserCrypto.doctorDecryptRecord(
+      ptRes.json.c1Prime,
+      ptRes.json.c2,
+      docKeys.sk,
+      ctRes.json.ciphertext,
+      ctRes.json.iv,
+      ctRes.json.tag
+    );
+    assert.equal(new TextDecoder().decode(docPlain), msgText);
+
+    // Patient self-decrypt
+    const patPlain = await browserCrypto.patientDecryptRecord(
+      ctRes.json.c1,
+      ctRes.json.c2,
+      patKeys.sk,
+      ctRes.json.ciphertext,
+      ctRes.json.iv,
+      ctRes.json.tag
+    );
+    assert.equal(new TextDecoder().decode(patPlain), msgText);
+
+    // 5. Explicit SOS Trigger + Explicit Emergency Revocation
+    await httpRequest({ path: '/api/consent/revoke', method: 'POST', headers: { 'Authorization': `Bearer ${patTok}` }, body: { doctor: docW.address } });
+    const sosRes = await httpRequest({
+      path: '/api/sos/trigger',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patTok}` },
+      body: { doctor: docW.address, clientTimestamp: Date.now() - 8 }
+    });
+    assert.equal(sosRes.status, 200);
+
+    const revEm = await httpRequest({
+      path: '/api/sos/revoke-emergency',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patTok}` },
+      body: {}
+    });
+    assert.equal(revEm.status, 200);
+    assert.equal(revEm.json.revoked, true);
+
+    const deniedAfterRevoke = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${encodeURIComponent(recId)}`,
+      headers: { 'Authorization': `Bearer ${docTok}` }
+    });
+    assert.equal(deniedAfterRevoke.status, 403);
+  });
+
+  await t.test('11e. Kubo IPFS HTTP RPC Adapter & Persistent Forensic/TeleTriage Restart State', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'medblock-kubo-'));
+    const store = new Map();
+    const mockKubo = http.createServer((req, res) => {
+      const reqUrl = new URL(req.url, 'http://127.0.0.1');
+      if (reqUrl.pathname === '/api/v0/version') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ Version: '0.29.0-mock' }));
+      }
+      if (reqUrl.pathname === '/api/v0/add') {
+        const chunks = [];
+        req.on('data', c => chunks.push(c));
+        req.on('end', () => {
+          const buf = Buffer.concat(chunks);
+          // Extract uploaded payload between multipart headers & boundary
+          const str = buf.toString('latin1');
+          const headerEnd = str.indexOf('\r\n\r\n');
+          const boundaryMatch = str.match(/^(--[^\r\n]+)/);
+          let payload = buf;
+          if (headerEnd !== -1 && boundaryMatch) {
+            const closing = str.indexOf('\r\n' + boundaryMatch[1], headerEnd + 4);
+            if (closing !== -1) {
+              payload = Buffer.from(str.slice(headerEnd + 4, closing), 'latin1');
+            }
+          }
+          const cid = new IPFSNode(tmpDir).computeCID(payload);
+          store.set(cid, payload);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ Hash: cid, Size: String(payload.length) }));
+        });
+        return;
+      }
+      if (reqUrl.pathname === '/api/v0/cat') {
+        const cid = reqUrl.searchParams.get('arg');
+        const payload = store.get(cid);
+        if (!payload) {
+          res.writeHead(404);
+          return res.end('Not Found');
+        }
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
+        return res.end(payload);
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise(r => mockKubo.listen(0, '127.0.0.1', r));
+    const kuboPort = mockKubo.address().port;
+
+    try {
+      const kuboClient = new IPFSNode({
+        storageDir: path.join(tmpDir, 'kubo_meta'),
+        ipfsApiUrl: `http://127.0.0.1:${kuboPort}`,
+        strict: true
+      });
+      const init = await kuboClient.initConnection();
+      assert.equal(init.connected, true);
+      assert.equal(init.backend, 'LIVE_KUBO_IPFS_HTTP_RPC');
+
+      const sampleBuf = Buffer.from('KUBO_HTTP_RPC_ENCRYPTED_CHUNK_DATA');
+      const addRes = await kuboClient.add(sampleBuf, { iv: 'aabbcc', tag: 'ddeeff' });
+      assert.equal(addRes.backend, 'LIVE_KUBO_IPFS_HTTP_RPC');
+      const catBuf = await kuboClient.cat(addRes.cid);
+      assert.equal(catBuf.toString('utf8'), 'KUBO_HTTP_RPC_ENCRYPTED_CHUNK_DATA');
+
+      // Strict unreachable failure check
+      const badClient = new IPFSNode({
+        storageDir: path.join(tmpDir, 'bad'),
+        ipfsApiUrl: 'http://127.0.0.1:59999',
+        strict: true
+      });
+      await assert.rejects(() => badClient.initConnection(), /STRICT_INFRASTRUCTURE error/);
+
+      // Persistent ForensicAlertDaemon & TeleTriageHub restart verification
+      const { ForensicAlertDaemon } = require('../daemon/forensic_daemon.js');
+      const { TeleTriageHub } = require('../tele_triage/tele_triage_hub.js');
+      const bc = new BlockchainEngine();
+      const incFile = path.join(tmpDir, 'incidents.json');
+      const callFile = path.join(tmpDir, 'calls.json');
+
+      const d1 = new ForensicAlertDaemon(bc, null, { stateFile: incFile });
+      const tamper = bc.tamperProtectedUpdate({ caller: bc.accounts.attacker, recordId: 'EHR-2026-9041', newCID: 'QmBad', newDataHash: '0x11', signatureValid: false });
+      await d1.analyzeTamperEvent(tamper.event);
+      const d2 = new ForensicAlertDaemon(bc, null, { stateFile: incFile });
+      assert.ok(d2.getIncidents().length >= 1, 'Forensic incidents must persist across restarts');
+
+      const t1 = new TeleTriageHub(null, { stateFile: callFile });
+      const sos = t1.triggerEmergencySOS({ patient: bc.accounts.patient, doctor: bc.accounts.doctor });
+      t1.sendPrecautionMessage(sos.callId, { sender: bc.accounts.doctor, senderRole: 'doctor', message: 'Persisted SOS Guidance' });
+      const t2 = new TeleTriageHub(null, { stateFile: callFile });
+      assert.equal(t2.getCall(sos.callId).chat[0].message, 'Persisted SOS Guidance');
+    } finally {
+      await new Promise(r => mockKubo.close(r));
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   await t.test('12. Graceful Server Teardown', async () => {
     if (serverInstance && serverInstance.close) {
       await new Promise((resolve) => serverInstance.close(resolve));

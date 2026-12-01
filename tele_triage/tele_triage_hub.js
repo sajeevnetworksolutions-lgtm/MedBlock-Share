@@ -9,13 +9,50 @@
  */
 
 const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
 
 class TeleTriageHub extends EventEmitter {
-  constructor(pushRelay) {
+  constructor(pushRelay, options = {}) {
     super();
     this.pushRelay = pushRelay;
+    this.stateFile = options.stateFile || null;
     this.activeCalls = new Map(); // callId => session object
     this.sosHistory = [];
+    this.loadState();
+  }
+
+  loadState() {
+    if (!this.stateFile || !fs.existsSync(this.stateFile)) return;
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.stateFile, 'utf8'));
+      if (Array.isArray(parsed.activeCalls)) {
+        for (const [k, v] of parsed.activeCalls) {
+          this.activeCalls.set(k, v);
+        }
+      }
+      if (Array.isArray(parsed.sosHistory)) {
+        this.sosHistory = parsed.sosHistory;
+      }
+    } catch (e) {
+      console.error('[TeleTriageHub] Warning: failed to load persisted call state:', e.message);
+    }
+  }
+
+  saveState() {
+    if (!this.stateFile) return;
+    try {
+      const dir = path.dirname(this.stateFile);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmp = this.stateFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify({
+        activeCalls: Array.from(this.activeCalls.entries()),
+        sosHistory: this.sosHistory
+      }, null, 2), 'utf8');
+      fs.renameSync(tmp, this.stateFile);
+    } catch (e) {
+      console.error('[TeleTriageHub] Warning: failed to persist call state:', e.message);
+    }
   }
 
   /**
@@ -68,6 +105,7 @@ class TeleTriageHub extends EventEmitter {
 
     this.activeCalls.set(callId, session);
     this.sosHistory.unshift(emergencyPayload);
+    this.saveState();
 
     console.log(`\n[+] 1-CLICK PATIENT EMERGENCY SOS DISPATCHED:`);
     console.log(`    Call ID: ${callId}`);
@@ -94,6 +132,7 @@ class TeleTriageHub extends EventEmitter {
     call.connectionState = "negotiating";
     call.doctorAcceptedAt = Date.now();
     call.connectedDoctor = doctorAddress;
+    this.saveState();
 
     const acceptPayload = {
       callId,
@@ -131,6 +170,7 @@ class TeleTriageHub extends EventEmitter {
       else call.doctorCandidates.push(candidate);
     }
 
+    this.saveState();
     if (this.pushRelay) {
       this.pushRelay.broadcast("WEBRTC_SIGNAL", { callId, type, sdp, candidate, senderRole });
     }
@@ -147,6 +187,7 @@ class TeleTriageHub extends EventEmitter {
     call.connectionState = "closed";
     call.terminatedAt = Date.now();
     call.terminationReason = reason;
+    this.saveState();
 
     const payload = {
       callId,
@@ -179,6 +220,7 @@ class TeleTriageHub extends EventEmitter {
 
     if (call) {
       call.chat.push(msg);
+      this.saveState();
     }
 
     if (this.pushRelay) {

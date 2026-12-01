@@ -1,15 +1,14 @@
 /**
- * MedBlock-Share: Local Content-Addressed Storage Adapter (Development / IPFS Emulation)
+ * MedBlock-Share: Content-Addressed Storage Adapter (Kubo IPFS HTTP RPC + Local CIDv0 Fallback)
  *
- * SCOPE & VERIFICATION STATUS:
- *   - Computes deterministic, standard-compliant IPFS CIDv0 multihashes: Base58(0x12, 0x20, SHA256(data))
- *   - Stores encrypted AES-256-GCM chunks on the local filesystem for offline development and testing.
- *   - PRODUCTION UPGRADE: To connect a live distributed IPFS node (Kubo daemon) or remote pinning
- *     service (e.g., Pinata, Infura, web3.storage), configure IPFS_GATEWAY_URL and POST chunks to
- *     `/api/v0/add?pin=true`.
- *   - LIMITATION: Multi-node decentralized pinning is not verified by this local adapter. Local
- *     unpinning or file deletion does not guarantee removal from third-party IPFS swarm peers that
- *     may have cached or replicated the ciphertext multihash.
+ * MODES:
+ *   1. LIVE_KUBO_IPFS_HTTP_RPC:
+ *      When IPFS_API_URL (e.g., http://127.0.0.1:5001) is configured and reachable, chunks are
+ *      pinned via Kubo RPC `/api/v0/add?pin=true&cid-version=0` and retrieved via `/api/v0/cat`.
+ *   2. LOCAL_CONTENT_ADDRESSED_FALLBACK:
+ *      When no Kubo daemon is configured/reachable (and STRICT_INFRASTRUCTURE != true),
+ *      computes deterministic CIDv0 multihashes Base58(0x12, 0x20, SHA256(data)) and stores
+ *      encrypted AES-256-GCM chunks and `.meta.json` descriptors in local disk storage.
  */
 
 const crypto = require('crypto');
@@ -46,13 +45,64 @@ function toBase58(buffer) {
 }
 
 class IPFSNode {
-  constructor(storageDir) {
-    this.storageDir = path.resolve(storageDir || path.join(__dirname, '../data/ipfs_chunks'));
+  constructor(storageDirOrOptions) {
+    const opts = typeof storageDirOrOptions === 'string'
+      ? { storageDir: storageDirOrOptions }
+      : (storageDirOrOptions || {});
+
+    this.storageDir = path.resolve(opts.storageDir || path.join(__dirname, '../data/ipfs_chunks'));
     if (!fs.existsSync(this.storageDir)) {
       fs.mkdirSync(this.storageDir, { recursive: true });
     }
+    this.ipfsApiUrl = (opts.ipfsApiUrl !== undefined ? opts.ipfsApiUrl : process.env.IPFS_API_URL) || null;
+    if (this.ipfsApiUrl) {
+      this.ipfsApiUrl = String(this.ipfsApiUrl).replace(/\/+$/, '');
+    }
+    this.strict = opts.strict !== undefined ? Boolean(opts.strict) : (process.env.STRICT_INFRASTRUCTURE === 'true');
+    this.isKuboConnected = false;
+    this.kuboVersion = null;
+    this.storageBackend = 'LOCAL_CONTENT_ADDRESSED_FALLBACK';
+
     this.pinnedCIDs = new Map();
     this.loadMetadataFromDisk();
+  }
+
+  /**
+   * Probes configured Kubo IPFS RPC API (/api/v0/version).
+   */
+  async initConnection() {
+    if (!this.ipfsApiUrl) {
+      this.isKuboConnected = false;
+      this.storageBackend = 'LOCAL_CONTENT_ADDRESSED_FALLBACK';
+      return { connected: false, backend: this.storageBackend };
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetch(`${this.ipfsApiUrl}/api/v0/version`, {
+        method: 'POST',
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const info = await res.json();
+      this.isKuboConnected = true;
+      this.kuboVersion = info.Version || 'unknown';
+      this.storageBackend = 'LIVE_KUBO_IPFS_HTTP_RPC';
+      return { connected: true, backend: this.storageBackend, version: this.kuboVersion };
+    } catch (err) {
+      this.isKuboConnected = false;
+      this.storageBackend = 'LOCAL_CONTENT_ADDRESSED_FALLBACK';
+      const msg = `Kubo IPFS RPC unreachable at ${this.ipfsApiUrl}: ${err.message}`;
+      if (this.strict) {
+        throw new Error(`STRICT_INFRASTRUCTURE error: ${msg}`);
+      }
+      console.warn(`[IPFS] Warning: ${msg}. Using local content-addressed CIDv0 fallback.`);
+      return { connected: false, backend: this.storageBackend, error: err.message };
+    }
   }
 
   /**
@@ -102,20 +152,43 @@ class IPFSNode {
   }
 
   /**
-   * Adds and pins encrypted chunk to IPFS with persistent on-disk metadata
+   * Adds and pins encrypted chunk to Kubo IPFS (if connected) and local metadata index.
    */
   async add(buffer, metadata = {}) {
-    const cid = this.computeCID(buffer);
+    let cid = this.computeCID(buffer);
+    let backend = 'LOCAL_CONTENT_ADDRESSED_FALLBACK';
+
+    if (this.isKuboConnected && this.ipfsApiUrl) {
+      const form = new FormData();
+      form.append('file', new Blob([buffer]), 'encrypted_ehr_payload.bin');
+      const res = await fetch(`${this.ipfsApiUrl}/api/v0/add?pin=true&cid-version=0&raw-leaves=false`, {
+        method: 'POST',
+        body: form
+      });
+      if (!res.ok) {
+        throw new Error(`Kubo IPFS add failed with HTTP ${res.status}`);
+      }
+      const kuboRes = await res.json();
+      if (kuboRes && kuboRes.Hash) {
+        cid = kuboRes.Hash;
+      }
+      backend = 'LIVE_KUBO_IPFS_HTTP_RPC';
+    }
+
     const dataPath = this._resolveSafePath(cid, '.dat');
     const metaPath = this._resolveSafePath(cid, '.meta.json');
 
-    fs.writeFileSync(dataPath, buffer);
+    // Persist local encrypted mirror when in local fallback mode (and metadata descriptor in both modes)
+    if (backend === 'LOCAL_CONTENT_ADDRESSED_FALLBACK') {
+      fs.writeFileSync(dataPath, buffer);
+    }
 
     const record = {
       cid,
       size: buffer.length,
       timestamp: Date.now(),
       pinned: true,
+      backend,
       metadata
     };
 
@@ -128,6 +201,33 @@ class IPFSNode {
    * Retrieves content by CID with multihash integrity verification
    */
   async cat(cid) {
+    const metaPath = this._resolveSafePath(cid, '.meta.json');
+    let metaRecord = null;
+    if (fs.existsSync(metaPath)) {
+      try {
+        metaRecord = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      } catch (e) {}
+    }
+
+    if (this.isKuboConnected && this.ipfsApiUrl && (!metaRecord || metaRecord.backend === 'LIVE_KUBO_IPFS_HTTP_RPC')) {
+      const res = await fetch(`${this.ipfsApiUrl}/api/v0/cat?arg=${encodeURIComponent(cid)}`, {
+        method: 'POST'
+      });
+      if (!res.ok) {
+        throw new Error(`Kubo IPFS cat failed for CID ${cid}: HTTP ${res.status}`);
+      }
+      const ab = await res.arrayBuffer();
+      const data = Buffer.from(ab);
+      if (cid.startsWith('Qm') && data.length < 262144) {
+        // Note: Kubo wraps files in UnixFS DAG-PB protobuf nodes, so exact single-block raw SHA256 differs from DAG-PB root hash
+        // Verify raw chunk byte length against persisted metadata if available
+        if (metaRecord && typeof metaRecord.size === 'number' && data.length !== metaRecord.size) {
+          throw new Error(`Kubo payload size mismatch for CID ${cid}: expected ${metaRecord.size}, got ${data.length}`);
+        }
+      }
+      return data;
+    }
+
     const dataPath = this._resolveSafePath(cid, '.dat');
     if (!fs.existsSync(dataPath)) {
       throw new Error(`IPFS CID not found: ${cid}`);
@@ -164,7 +264,11 @@ class IPFSNode {
    * Check if CID is pinned
    */
   isPinned(cid) {
+    const metaPath = this._resolveSafePath(cid, '.meta.json');
     const dataPath = this._resolveSafePath(cid, '.dat');
+    if (this.isKuboConnected && fs.existsSync(metaPath)) {
+      return true;
+    }
     return fs.existsSync(dataPath);
   }
 }

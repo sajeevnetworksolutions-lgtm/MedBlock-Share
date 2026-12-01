@@ -224,10 +224,13 @@ contract MedBlockRegistry {
     }
 
     /**
-     * @notice Revoke consent previously granted to a doctor.
+     * @notice Revoke consent (and any active emergency override) previously granted to a doctor.
      */
     function revokeDoctorConsent(address doctor) external {
         delete consentMatrix[msg.sender][doctor];
+        if (activeEmergencyAccess[msg.sender].active && activeEmergencyAccess[msg.sender].authorizedDoctor == doctor) {
+            delete activeEmergencyAccess[msg.sender];
+        }
         emit ConsentRevoked(msg.sender, doctor, block.timestamp);
     }
 

@@ -58,19 +58,25 @@ npx hardhat compile
 
 Before launching the server, verify the integrity of all subsystems using the built-in test runners:
 
-### Test Command 1: Full-Stack Automated Suite (41 Tests)
+### Test Command 1: Full-Stack Automated Suite (43 Tests)
 ```bash
 npm test
 # Or: node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
 ```
-*Expected Result:* `41 passed, 0 failed` across 20 unit/integration tests and 21 live HTTP server tests (including wallet signature auth, zero-bypass mandatory session authorization, fine-grained role/ownership enforcement, compromised legacy credential rejection, path traversal rejection, persistent storage/blockchain reload, and fail-closed decryption tests).
+*Expected Result:* `43 passed, 0 failed` across 20 unit/integration tests and 23 live HTTP server tests (including wallet signature auth, browser-client WebCrypto + BBS98 interop, doctor discovery, record integrity verification, emergency override revocation, Kubo IPFS RPC adapter + strict failure tests, persistent forensic/tele-triage recovery, and fail-closed decryption).
 
-### Test Command 2: Hardhat EVM Smart Contract Tests (10 Tests)
+### Test Command 2: Live Hardhat EVM JSON-RPC Integration Test (1 Test)
+```bash
+npm run test:evm
+```
+*Expected Result:* Spawns a real Hardhat JSON-RPC node, deploys `MedBlockRegistry.sol`, executes real Solidity transactions (`registerRecord`, `grantDoctorConsent`, non-reverting `tamperProtectedUpdate`, `quarantineRecord`, `dispatchEmergencySOS`, `revokeDoctorConsent`), verifies on-chain state & re-attachment, `1 passed, 0 failed`.
+
+### Test Command 3: Hardhat In-Process Smart Contract Tests (10 Tests)
 ```bash
 npx hardhat test
 ```
-*Expected Result:* `10 passing` on local Hardhat EVM node, validating non-reverting tamper defense, emitTamperAlert receipt gas = 30,652, raw key non-exposure, and emergency SOS authorization.
-*(Together with Command 1, a total of 51 automated test cases pass with 0 failures).*
+*Expected Result:* `10 passing` on local Hardhat EVM node, validating non-reverting tamper defense, `emitTamperAlert` receipt gas = `30,652`, raw key non-exposure, and emergency SOS authorization.
+*(Combined across Commands 1–3, **54** automated test cases pass with 0 failures).*
 
 ### Test Command 3: Python <-> Node.js Cross-Language Crypto Interoperability
 ```bash
@@ -100,7 +106,8 @@ python benchmark/mimic3_benchmark.py
 
 ## 4. Application Startup & Demonstration
 
-### Launching the Integrated Application Server:
+### Option A: Full Integrated Stack with Live Hardhat EVM & Solidity Contract (Recommended)
+Copy `.env.example` to `.env` if you wish to customize ports/RPC/Kubo IPFS settings.
 
 #### On Windows:
 Double-click `start_server.bat` or run:
@@ -108,22 +115,34 @@ Double-click `start_server.bat` or run:
 start_server.bat
 ```
 
-#### On Linux / macOS / Manual CLI:
+#### Cross-Platform Integrated CLI:
 ```bash
-node server/app_server.js
+npm run start:evm
+```
+Starts a local Hardhat JSON-RPC node (`http://127.0.0.1:8545`), deploys `MedBlockRegistry.sol`, syncs persisted records, and boots `server/app_server.js` (`http://127.0.0.1:4000`) in `EVM_CONTRACT_CONNECTED` mode.
+
+### Option B: Docker Compose (Live Kubo IPFS + Hardhat EVM + Server)
+```bash
+docker compose up -d
 ```
 
-### Server Output:
+### Option C: Standalone Local Simulation Mode
+```bash
+npm start
+```
+
+### Server Output (Option A / Integrated Mode):
 ```text
-======================================================================
-  MEDBLOCK-SHARE INTEGRATED APPLICATION SERVER
-======================================================================
-  [HTTP Server]       Listening on http://localhost:4000
-  [Smart Contract]    MedBlockRegistry initialized (EVM Cancun)
-  [IPFS Gateway]      Active on port 5001 (In-Memory Content Addressing)
-  [Forensic Daemon]   Ingress RPC Watchdog Active (GeoIP2 & Tor Filter)
-  [Tele-Triage Hub]   WebRTC Signaling Bridge Ready
-======================================================================
+================================================================
+ MedBlock-Share Full-Stack System Operational!
+================================================================
+ [*] Server URL:              http://127.0.0.1:4000
+ [*] Execution Mode:          EVM_CONTRACT_CONNECTED (0x5FbDB2315678afecb367f032d93F642f64180aa3)
+ [*] Storage Backend:         LOCAL_CONTENT_ADDRESSED_FALLBACK
+ [*] SSE Event Stream:        http://127.0.0.1:4000/api/events
+ [*] Health Diagnostics:      http://127.0.0.1:4000/api/health
+ [*] Synthetic ICU Bench:     http://127.0.0.1:4000/api/benchmark
+================================================================
 ```
 
 ---
