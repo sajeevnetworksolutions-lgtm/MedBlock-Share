@@ -46,11 +46,11 @@
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden">
 
   <!-- Top Navigation Bar -->
   <header class="border-b border-slate-800 bg-slate-900/90 backdrop-blur sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center space-x-3">
         <div class="bg-cyan-500/20 text-cyan-400 p-2 rounded-lg border border-cyan-500/30">
           <i data-lucide="shield-plus" class="w-6 h-6"></i>
@@ -64,21 +64,21 @@
       </div>
 
       <!-- Navigation Tabs -->
-      <nav class="flex space-x-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700 text-xs sm:text-sm font-medium">
-        <button onclick="switchTab('patient')" id="tab-patient" class="tab-btn px-3 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold transition">
-          <i data-lucide="user" class="inline w-4 h-4 mr-1"></i> Patient Vault
+      <nav class="flex space-x-1 bg-slate-800/80 p-1 rounded-xl border border-slate-700 text-xs font-medium overflow-x-auto max-w-full w-full xl:w-auto">
+        <button onclick="switchTab('patient')" id="tab-patient" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold transition">
+          <i data-lucide="user" class="inline w-3.5 h-3.5 mr-1"></i> Patient Vault
         </button>
-        <button onclick="switchTab('doctor')" id="tab-doctor" class="tab-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
-          <i data-lucide="stethoscope" class="inline w-4 h-4 mr-1"></i> Doctor Tele-Triage
+        <button onclick="switchTab('doctor')" id="tab-doctor" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+          <i data-lucide="stethoscope" class="inline w-3.5 h-3.5 mr-1"></i> Doctor Tele-Triage
         </button>
-        <button onclick="switchTab('attacker')" id="tab-attacker" class="tab-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
-          <i data-lucide="skull" class="inline w-4 h-4 mr-1"></i> Tamper Forensics
+        <button onclick="switchTab('attacker')" id="tab-attacker" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+          <i data-lucide="skull" class="inline w-3.5 h-3.5 mr-1"></i> Tamper Forensics
         </button>
-        <button onclick="switchTab('benchmark')" id="tab-benchmark" class="tab-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
-          <i data-lucide="bar-chart-3" class="inline w-4 h-4 mr-1"></i> MIMIC-III Benchmark
+        <button onclick="switchTab('benchmark')" id="tab-benchmark" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+          <i data-lucide="bar-chart-3" class="inline w-3.5 h-3.5 mr-1"></i> Synthetic ICU Benchmark
         </button>
-        <button onclick="switchTab('viva')" id="tab-viva" class="tab-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
-          <i data-lucide="award" class="inline w-4 h-4 mr-1"></i> Viva Defense Q&A
+        <button onclick="switchTab('viva')" id="tab-viva" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-400 hover:text-white transition">
+          <i data-lucide="award" class="inline w-3.5 h-3.5 mr-1"></i> Viva Defense Q&A
         </button>
       </nav>
 
@@ -138,7 +138,7 @@
               </div>
               <div class="flex justify-between">
                 <span class="text-slate-400">PRE Re-Key Status:</span>
-                <span class="text-emerald-400 font-mono">BBS98 rk_{A->B} Active</span>
+                <span id="patient-consent-status" class="text-amber-400 font-mono">Checking Consent...</span>
               </div>
               <div class="flex justify-between">
                 <span class="text-slate-400">Consent Expiry:</span>
@@ -160,22 +160,22 @@
 
         <!-- 1-CLICK EMERGENCY RISK SOS HERO CARD (Objective 3 & Section 6.3) -->
         <div class="lg:col-span-2 bg-gradient-to-br from-red-950/50 via-slate-900 to-slate-900 border-2 border-red-800/60 rounded-2xl p-6 shadow-2xl relative overflow-hidden flex flex-col justify-between">
-          <div class="flex justify-between items-start">
+          <div class="flex flex-col sm:flex-row justify-between items-start gap-3">
             <div>
               <div class="inline-flex items-center space-x-2 bg-red-500/20 border border-red-500/40 text-red-400 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-2">
                 <i data-lucide="alert-triangle" class="w-3.5 h-3.5 animate-pulse"></i>
-                <span>Objective 3: Real-Time Tele-Triage (< 380 ms)</span>
+                <span>Objective 3: Real-Time Tele-Triage (&lt; 380 ms)</span>
               </div>
               <h2 class="text-xl font-extrabold text-white">1-Click Patient Emergency Risk SOS</h2>
               <p class="text-xs text-slate-300 max-w-xl mt-1">
-                Trigger instantaneous encrypted telemetry dispatch to Dr. Bob via WebSockets/Push Protocol with automatic WebRTC audio/video teleconsultation.
+                Trigger instantaneous encrypted telemetry dispatch to Dr. Bob via Server-Sent Events (SSE) with WebRTC signaling room.
               </p>
             </div>
 
             <!-- Latency KPI Badge -->
-            <div class="text-right">
-              <span class="text-[10px] uppercase font-bold text-slate-400 block">Measured Latency</span>
-              <span id="patient-sos-latency" class="text-2xl font-black text-emerald-400 font-mono">32.5 ms</span>
+            <div class="sm:text-right flex-shrink-0">
+              <span class="text-[10px] uppercase font-bold text-slate-400 block">Signaling Latency</span>
+              <span id="patient-sos-latency" class="text-2xl font-black text-emerald-400 font-mono">-- ms</span>
               <span class="text-[10px] text-slate-400 block font-mono">Target: &lt; 380 ms</span>
             </div>
           </div>
@@ -193,8 +193,8 @@
             <div class="bg-slate-950/80 p-3 rounded-xl border border-slate-800">
               <span class="text-[10px] text-slate-400 block uppercase font-bold">Blood Pressure</span>
               <div class="flex items-baseline space-x-1">
-                <span id="vital-bp" class="text-xl font-bold text-orange-400 font-mono">184/112</span>
-                <span class="text-xs text-slate-400">mmHg</span>
+                <span id="vital-bp" class="text-lg sm:text-xl font-bold text-orange-400 font-mono">184/112</span>
+                <span class="text-[11px] sm:text-xs text-slate-400">mmHg</span>
               </div>
               <span class="text-[10px] text-orange-400 font-medium">Hypertensive Crisis</span>
             </div>
@@ -229,7 +229,7 @@
 
       <!-- Live WebRTC Call Window (Hidden until SOS triggered) -->
       <div id="patient-webrtc-box" class="hidden bg-slate-900 border-2 border-cyan-500/50 rounded-2xl p-6 shadow-2xl">
-        <div class="flex justify-between items-center pb-4 border-b border-slate-800">
+        <div class="flex flex-wrap justify-between items-center gap-2 pb-4 border-b border-slate-800">
           <div class="flex items-center space-x-3">
             <span class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></span>
             <h3 class="font-bold text-white text-base">WebRTC Tele-Triage Room (<span id="webrtc-call-id" class="font-mono text-cyan-400">CALL-9014</span>)</h3>
@@ -259,13 +259,13 @@
             </div>
             
             <div class="flex space-x-2">
-              <button class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center space-x-1">
+              <button id="mic-toggle-btn" onclick="toggleMic()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center space-x-1">
                 <i data-lucide="mic" class="w-4 h-4 text-emerald-400"></i>
-                <span>Mute Mic</span>
+                <span id="mic-toggle-label">Mute Mic (Signaling)</span>
               </button>
-              <button class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center space-x-1">
+              <button id="cam-toggle-btn" onclick="toggleCamera()" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs font-medium text-slate-200 flex items-center justify-center space-x-1">
                 <i data-lucide="camera" class="w-4 h-4 text-cyan-400"></i>
-                <span>Toggle Camera</span>
+                <span id="cam-toggle-label">Toggle Camera (Signaling)</span>
               </button>
               <button onclick="endTeleTriageCall()" class="px-4 py-2 bg-red-600/80 hover:bg-red-600 rounded-lg text-xs font-bold text-white">
                 End Call
@@ -354,7 +354,7 @@
             </div>
             <h3 class="text-xl font-black text-white mt-1">Acute STEMI & Hypertensive Telemetry Alert</h3>
             <p class="text-xs text-slate-300">
-              Vitals: HR <span class="text-red-400 font-bold">138 bpm</span> · BP <span class="text-orange-400 font-bold">184/112</span> · SpO2 <span class="text-amber-400 font-bold">89%</span> · Dispatch Latency: <span class="text-emerald-400 font-bold font-mono">32.5 ms</span>
+              Vitals: HR <span class="text-red-400 font-bold">138 bpm</span> · BP <span class="text-orange-400 font-bold">184/112</span> · SpO2 <span class="text-amber-400 font-bold">89%</span> · Signaling Latency: <span id="doctor-sos-latency" class="text-emerald-400 font-bold font-mono">0.0065 ms CPU / 31.37 ms WAN</span>
             </p>
           </div>
         </div>
@@ -409,6 +409,7 @@
                 Emergency response status
               </button>
             </div>
+            <div id="doctor-guidance-log" class="text-[11px] font-mono text-emerald-400 pt-1"></div>
           </div>
         </div>
 
@@ -437,15 +438,15 @@
               <div class="p-3 bg-slate-950 rounded-xl border border-slate-800 text-[11px] font-mono space-y-1">
                 <div class="flex justify-between">
                   <span class="text-slate-400">Consent Verified:</span>
-                  <span class="text-emerald-400 font-bold">YES (Valid)</span>
+                  <span id="doctor-consent-status" class="text-amber-400 font-bold">Checking...</span>
                 </div>
                 <div class="flex justify-between">
-                  <span class="text-slate-400">BBS98 Re-Key:</span>
-                  <span class="text-cyan-400 font-mono">0x4b1431...ab26</span>
+                  <span class="text-slate-400">Delegation Hash:</span>
+                  <span id="doctor-delegation-hash" class="text-cyan-400 font-mono">None</span>
                 </div>
                 <div class="flex justify-between">
                   <span class="text-slate-400">Transformation:</span>
-                  <span class="text-slate-300">C_A -> C_B (0.29 ms)</span>
+                  <span class="text-slate-300">C_A -&gt; C_B (~0.24 ms)</span>
                 </div>
               </div>
 
@@ -481,7 +482,7 @@
             </div>
             <h2 class="text-xl font-extrabold text-white">Intruder & Malicious Proxy Tamper Simulator</h2>
             <p class="text-xs text-slate-300 max-w-2xl mt-1">
-              Simulate an unauthorized entity attempting to tamper with patient records. Tests smart contract revert, gas limit verification (< 42,500 gas), daemon GeoIP proxy extraction, and dual alert dispatch.
+              Simulate an unauthorized entity attempting to tamper with patient records. Tests non-reverting smart contract tamper guard, gas limit verification (&lt;= 42,500 gas), simulated GeoIP proxy extraction, and dual alert dispatch.
             </p>
           </div>
 
@@ -546,31 +547,45 @@
     </section>
 
     <!-- ========================================== -->
-    <!-- TAB 4: MIMIC-III BENCHMARK & PERFORMANCE -->
+    <!-- TAB 4: SYNTHETIC ICU BENCHMARK & PERFORMANCE -->
     <!-- ========================================== -->
     <section id="panel-benchmark" class="hidden space-y-6">
 
-      <!-- KPI Summary Cards -->
+      <!-- KPI Summary Cards (Synchronized dynamically from /api/benchmark) -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Emergency SOS Response</span>
-          <div class="text-2xl font-black text-emerald-400 font-mono mt-1">32.5 ms</div>
-          <p class="text-xs text-slate-400 mt-1">Target: &lt; 380 ms (<span class="text-emerald-400 font-bold">91.4% faster</span>)</p>
+          <span class="text-[10px] uppercase font-bold text-slate-400 block">Telemetry Microbenchmark</span>
+          <div id="bench-sos-latency" class="text-2xl font-black text-emerald-400 font-mono mt-1">Loading...</div>
+          <p id="bench-sos-sub" class="text-xs text-slate-400 mt-1">Target: &lt;= 380 ms</p>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Tamper Alert Gas</span>
-          <div class="text-2xl font-black text-cyan-400 font-mono mt-1">30,652 gas</div>
-          <p class="text-xs text-slate-400 mt-1">Bound: &lt;= 42,500 gas (<span class="text-cyan-400 font-bold">11.8k below limit</span>)</p>
+          <span class="text-[10px] uppercase font-bold text-slate-400 block">emitTamperAlert Receipt</span>
+          <div id="bench-tamper-gas" class="text-2xl font-black text-cyan-400 font-mono mt-1">Loading...</div>
+          <p id="bench-tamper-sub" class="text-xs text-slate-400 mt-1">Bound: &lt;= 42,500 gas</p>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Storage Cost Model</span>
-          <div class="text-2xl font-black text-teal-300 font-mono mt-1">99.4%</div>
-          <p class="text-xs text-slate-400 mt-1">Scenario A: $0.2016 vs $33.60 on L1; Scenario B: $0.0018</p>
+          <span class="text-[10px] uppercase font-bold text-slate-400 block">Illustrative Storage Savings</span>
+          <div id="bench-storage-pct" class="text-2xl font-black text-teal-300 font-mono mt-1">Loading...</div>
+          <p id="bench-storage-sub" class="text-xs text-slate-400 mt-1">Theoretical L1 vs L2 anchor model</p>
         </div>
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
-          <span class="text-[10px] uppercase font-bold text-slate-400 block">Clinical Dataset</span>
-          <div class="text-2xl font-black text-purple-400 font-mono mt-1">10,000</div>
-          <p class="text-xs text-slate-400 mt-1">Synthetic ICU-Like Clinical Records</p>
+          <span class="text-[10px] uppercase font-bold text-slate-400 block">Synthetic Clinical Dataset</span>
+          <div id="bench-dataset-count" class="text-2xl font-black text-purple-400 font-mono mt-1">Loading...</div>
+          <p class="text-xs text-slate-400 mt-1">Synthetic ICU-Like Clinical Scenarios (Non-Real)</p>
+        </div>
+      </div>
+
+      <!-- Detailed Empirical Cryptographic & Telemetry Latencies (from /api/benchmark) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div class="pb-4 border-b border-slate-800 flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <h3 class="font-bold text-base text-white">Cryptographic PRE &amp; Telemetry Benchmark Breakdown (Persisted Run)</h3>
+            <p class="text-xs text-slate-400">Loaded directly from <span class="font-mono text-cyan-400">/api/benchmark</span> (<span id="bench-trial-info">1,000 trials</span>). Purely synthetic non-patient test data.</p>
+          </div>
+          <span class="text-[11px] px-3 py-1 rounded-full bg-cyan-950/60 border border-cyan-800/60 text-cyan-300 font-mono">Source: benchmark/mimic3_results.json</span>
+        </div>
+        <div id="bench-crypto-breakdown" class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs font-mono">
+          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 text-slate-400">Loading metrics...</div>
         </div>
       </div>
 
@@ -662,7 +677,7 @@
               <span>What happens when an unauthorized user attempts to modify or tamper with a patient's record?</span>
             </h4>
             <p class="text-xs text-slate-300 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-100">Ans:</span> The smart contract validates cryptographic ownership via ECDSA signatures using <span class="font-mono text-cyan-300">Audit(H_CID, &sigma;) = 1{VerifySig(pk_patient, H_CID, &sigma;)}</span>. An unauthorized modification attempt automatically triggers a transaction revert and an on-chain <span class="font-mono text-purple-400">UnauthorizedTamperAttempt</span> event is emitted (costing <span class="font-mono text-emerald-400">&lt;= 42,500 gas</span>). The automated daemon intercepts this log, extracts attacker proxy IP details via GeoIP2, and instantly dispatches a dual alert to BOTH patient and doctor for non-repudiable legal attribution.
+              <span class="font-bold text-slate-100">Ans:</span> The smart contract validates cryptographic ownership via ECDSA signatures using <span class="font-mono text-cyan-300">Audit(H_CID, &sigma;) = 1{VerifySig(pk_patient, H_CID, &sigma;)}</span>. Using our non-reverting tamper defense guard (<span class="font-mono text-cyan-300">tamperProtectedUpdate</span>), an unauthorized modification attempt is rejected while preserving record state and emitting an on-chain <span class="font-mono text-purple-400">UnauthorizedTamperAttempt</span> event (<span class="font-mono text-emerald-400">emitTamperAlert</span> verified at <span class="font-mono text-emerald-400">30,652 gas &lt;= 42,500 gas</span> on Hardhat EVM). The automated daemon correlates the log with gateway ingress headers and dispatches dual alerts to patient and doctor channels.
             </p>
           </div>
 
@@ -682,8 +697,8 @@
             <span class="text-cyan-400 font-bold block uppercase tracking-wider text-[11px]">Section 6: Mathematical Proof Summary</span>
             <div>• Proxy Transformation: <span class="text-emerald-300">c1' = (c1)^{rk_{A-&gt;B}} = (g^{r * sk_A})^{(sk_B / sk_A)} = g^{r * sk_B} mod p</span></div>
             <div>• Doctor Decryption: <span class="text-emerald-300">g^r = (c1')^{1 / sk_B} mod p &nbsp;==&gt;&nbsp; m = c2 / g^r mod p</span></div>
-            <div>• Tamper Alert Gas Bound: <span class="text-emerald-300">Gas(EmitTamperAlert) = 28,825 &lt;= 42,500 gas [PROVEN]</span></div>
-            <div>• Emergency Tele-Triage Latency: <span class="text-emerald-300">Latency_SOS = 32.5 ms &lt;= 380 ms [PROVEN]</span></div>
+            <div>• Tamper Alert Gas Bound: <span class="text-emerald-300">Gas(emitTamperAlert) = 30,652 gas (Hardhat receipt) / 28,825 gas (sim) &lt;= 42,500 gas [COMPLIANT]</span></div>
+            <div>• Emergency Tele-Triage Latency: <span class="text-emerald-300">CPU Microbench = 0.0065 ms | Modeled WAN = 31.37 ms &lt;= 380 ms [COMPLIANT]</span></div>
           </div>
         </div>
       </div>
@@ -736,13 +751,42 @@
   <script>
     let activeTab = 'patient';
     let currentCallId = null;
+    let micMuted = false;
+    let camOff = false;
 
-    const DEMO_PATIENT_TOKEN = "demo-token-patient-alice-90214";
-    const DEMO_DOCTOR_TOKEN = "demo-token-doctor-bob-cardiology-771";
+    // Runtime-only ephemeral session tokens acquired via simulation bootstrap (never hardcoded in HTML)
+    const sessionTokens = { patient: null, doctor: null };
+
+    async function initDemoSessions() {
+      try {
+        const [pRes, dRes] = await Promise.all([
+          fetch('/api/auth/demo-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: 'patient' })
+          }),
+          fetch('/api/auth/demo-session', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role: 'doctor' })
+          })
+        ]);
+        if (pRes.ok) {
+          const pData = await pRes.json();
+          sessionTokens.patient = pData.token;
+        }
+        if (dRes.ok) {
+          const dData = await dRes.json();
+          sessionTokens.doctor = dData.token;
+        }
+      } catch (e) {
+        console.error('Failed to initialize simulation demo sessions:', e);
+      }
+    }
+
     function getAuthHeaders(role = 'patient') {
-      return {
-        'Authorization': 'Bearer ' + (role === 'doctor' ? DEMO_DOCTOR_TOKEN : DEMO_PATIENT_TOKEN)
-      };
+      const tok = role === 'doctor' ? sessionTokens.doctor : sessionTokens.patient;
+      return tok ? { 'Authorization': 'Bearer ' + tok } : {};
     }
 
     // Tab Switching
@@ -753,20 +797,23 @@
         const btn = document.getElementById(`tab-${t}`);
         const panel = document.getElementById(`panel-${t}`);
         if (t === tab) {
-          btn.className = "tab-btn px-3 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold transition";
+          btn.className = "tab-btn whitespace-nowrap px-3 py-1.5 rounded-lg bg-cyan-600 text-white font-semibold transition";
           panel.classList.remove('hidden');
         } else {
-          btn.className = "tab-btn px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition";
+          btn.className = "tab-btn whitespace-nowrap px-3 py-1.5 rounded-lg text-slate-400 hover:text-white transition";
           panel.classList.add('hidden');
         }
       });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (tab === 'benchmark') loadBenchmarkData();
+      if (tab === 'doctor' || tab === 'patient') refreshConsentStatus();
       lucide.createIcons();
     }
 
     // Connect to Server-Sent Events (SSE) Push Relay
     function initEventStream() {
       const evtSource = new EventSource('/api/events');
-      
+
       evtSource.addEventListener('EMERGENCY_SOS_ALERT', (e) => {
         const data = JSON.parse(e.data);
         console.log('[SSE] Emergency SOS received:', data);
@@ -785,10 +832,102 @@
       });
 
       evtSource.addEventListener('CALL_ACCEPTED', (e) => {
-        const data = JSON.parse(e.data);
         const box = document.getElementById('patient-webrtc-box');
         box.classList.remove('hidden');
       });
+
+      evtSource.addEventListener('CALL_TERMINATED', (e) => {
+        const box = document.getElementById('patient-webrtc-box');
+        box.classList.add('hidden');
+      });
+    }
+
+    // Grant / Refresh BBS98 Consent (Patient -> Doctor)
+    async function grantConsent() {
+      try {
+        const res = await fetch('/api/consent/grant', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (data.success) {
+          await refreshConsentStatus();
+          showGlobalAlert(
+            'BBS98 CONSENT GRANTED',
+            `Consent active for Dr. Bob. On-chain delegation hash: ${String(data.event.delegationHash).slice(0, 18)}...`,
+            'success'
+          );
+        } else {
+          showGlobalAlert('CONSENT ERROR', data.error || 'Failed to grant consent', 'tamper');
+        }
+      } catch (err) {
+        showGlobalAlert('CONSENT ERROR', err.message, 'tamper');
+      }
+    }
+
+    // Revoke BBS98 Consent (Patient -> Doctor)
+    async function revokeConsent() {
+      try {
+        const res = await fetch('/api/consent/revoke', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (data.success) {
+          await refreshConsentStatus();
+          showGlobalAlert(
+            'BBS98 CONSENT REVOKED',
+            'Doctor consent revoked on-chain and re-encryption key purged from off-chain store.',
+            'info'
+          );
+        } else {
+          showGlobalAlert('REVOKE ERROR', data.error || 'Failed to revoke consent', 'tamper');
+        }
+      } catch (err) {
+        showGlobalAlert('REVOKE ERROR', err.message, 'tamper');
+      }
+    }
+
+    // Synchronize Consent Status UI from Backend State
+    async function refreshConsentStatus() {
+      if (!sessionTokens.patient) return;
+      try {
+        const res = await fetch('/api/consent/status', {
+          headers: { ...getAuthHeaders('patient') }
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const pStatus = document.getElementById('patient-consent-status');
+        const dStatus = document.getElementById('doctor-consent-status');
+        const dHash = document.getElementById('doctor-delegation-hash');
+        if (data.isAuthorized) {
+          if (pStatus) {
+            pStatus.textContent = 'BBS98 rk_{A->B} Active';
+            pStatus.className = 'text-emerald-400 font-mono';
+          }
+          if (dStatus) {
+            dStatus.textContent = 'YES (Valid)';
+            dStatus.className = 'text-emerald-400 font-bold';
+          }
+          if (dHash && data.delegationHash) {
+            dHash.textContent = data.delegationHash.slice(0, 10) + '...' + data.delegationHash.slice(-6);
+          }
+        } else {
+          if (pStatus) {
+            pStatus.textContent = 'Not Granted / Revoked';
+            pStatus.className = 'text-amber-400 font-mono';
+          }
+          if (dStatus) {
+            dStatus.textContent = 'NO (Grant Required)';
+            dStatus.className = 'text-red-400 font-bold';
+          }
+          if (dHash) {
+            dHash.textContent = 'None';
+          }
+        }
+      } catch (e) {}
     }
 
     // 1-Click Patient Emergency SOS Trigger
@@ -815,20 +954,24 @@
         });
 
         const data = await res.json();
-        if (data.success) {
+        if (data.success && data.alert) {
           currentCallId = data.alert.callId;
+          const latencyVal = Number.isFinite(data.alert.signalingLatencyMs) ? data.alert.signalingLatencyMs : 1;
           document.getElementById('webrtc-call-id').innerText = currentCallId;
-          document.getElementById('patient-sos-latency').innerText = `${data.alert.latencyMs} ms`;
+          document.getElementById('patient-sos-latency').innerText = `${latencyVal} ms`;
           document.getElementById('patient-webrtc-box').classList.remove('hidden');
 
           showGlobalAlert(
             'EMERGENCY SOS DISPATCHED',
-            `Encrypted clinical telemetry received by Dr. Bob in ${data.alert.latencyMs} ms (Target < 380 ms). WebRTC channel active!`,
+            `Encrypted clinical telemetry dispatched to Dr. Bob (${latencyVal} ms signaling latency; Target < 380 ms). Signaling room active!`,
             'emergency'
           );
+        } else {
+          showGlobalAlert('SOS ERROR', data.error || 'Failed to dispatch SOS', 'tamper');
         }
       } catch (err) {
         console.error(err);
+        showGlobalAlert('SOS ERROR', err.message, 'tamper');
       } finally {
         btn.disabled = false;
         btn.innerHTML = `<i data-lucide="phone-call" class="w-6 h-6 animate-bounce"></i><span>TRIGGER EMERGENCY SOS</span>`;
@@ -836,8 +979,45 @@
       }
     }
 
+    function toggleMic() {
+      micMuted = !micMuted;
+      const lbl = document.getElementById('mic-toggle-label');
+      const btn = document.getElementById('mic-toggle-btn');
+      if (lbl) lbl.textContent = micMuted ? 'Mic Muted (Signaling)' : 'Mute Mic (Signaling)';
+      if (btn) btn.classList.toggle('bg-red-900/60', micMuted);
+    }
+
+    function toggleCamera() {
+      camOff = !camOff;
+      const lbl = document.getElementById('cam-toggle-label');
+      const btn = document.getElementById('cam-toggle-btn');
+      if (lbl) lbl.textContent = camOff ? 'Camera Off (Signaling)' : 'Toggle Camera (Signaling)';
+      if (btn) btn.classList.toggle('bg-red-900/60', camOff);
+    }
+
+    async function endTeleTriageCall() {
+      const targetCallId = currentCallId || "CALL-9014";
+      try {
+        const res = await fetch('/api/sos/terminate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
+          body: JSON.stringify({ callId: targetCallId, reason: 'PATIENT_ENDED_SESSION' })
+        });
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById('patient-webrtc-box').classList.add('hidden');
+          currentCallId = null;
+          showGlobalAlert('CALL TERMINATED', `Tele-triage session ${targetCallId} closed cleanly.`, 'info');
+        } else {
+          showGlobalAlert('CALL ERROR', data.error || 'Could not terminate call', 'tamper');
+        }
+      } catch (err) {
+        showGlobalAlert('CALL ERROR', err.message, 'tamper');
+      }
+    }
+
     function escapeHTML(str) {
-      if (!str) return '';
+      if (str === null || str === undefined) return '';
       return String(str)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
@@ -856,7 +1036,63 @@
         }
       } catch (e) {}
     }
-    window.addEventListener('DOMContentLoaded', loadHealthDiagnostics);
+
+    // Load Benchmark Metrics Dynamically from /api/benchmark
+    async function loadBenchmarkData() {
+      try {
+        const res = await fetch('/api/benchmark');
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const microMean = data.tele_triage_sos_latencies_ms?.mean;
+        const wanMean = data.tele_triage_sos_latencies_ms?.modeled_wan_mean;
+        const gasUsed = data.tamper_alert_gas?.consumed;
+        const gasBound = data.tamper_alert_gas?.bound || 42500;
+        const savingsPct = data.economic_cost_analysis?.scenario_a_gas_savings_pct;
+        const polyA = data.economic_cost_analysis?.scenario_a_polygon_l2_cost_usd;
+        const polyNativeA = data.economic_cost_analysis?.scenario_a_native_polygon_cost_usd;
+        const polyB = data.economic_cost_analysis?.scenario_b_polygon_l2_cost_usd;
+        const samples = data.sample_records;
+
+        if (Number.isFinite(microMean)) {
+          document.getElementById('bench-sos-latency').textContent = `${microMean} ms`;
+          document.getElementById('bench-sos-sub').textContent = `CPU microbench | Modeled WAN: ${Number.isFinite(wanMean) ? wanMean : '--'} ms (<= 380 ms)`;
+        }
+        if (Number.isFinite(gasUsed)) {
+          document.getElementById('bench-tamper-gas').textContent = `${gasUsed.toLocaleString()} gas`;
+          document.getElementById('bench-tamper-sub').textContent = `Bound: <= ${gasBound.toLocaleString()} gas (${(gasBound - gasUsed).toLocaleString()} below limit)`;
+        }
+        if (Number.isFinite(savingsPct)) {
+          document.getElementById('bench-storage-pct').textContent = `${savingsPct}%`;
+          document.getElementById('bench-storage-sub').textContent = `Scenario A: $${polyA} vs $${polyNativeA} Polygon; Scenario B: $${polyB} (Model)`;
+        }
+        if (Number.isFinite(samples)) {
+          document.getElementById('bench-dataset-count').textContent = samples.toLocaleString();
+        }
+
+        const c = data.crypto_latencies_ms;
+        if (c) {
+          document.getElementById('bench-trial-info').textContent = `${(c.sample_count || 1000).toLocaleString()} trials`;
+          const cards = [
+            { label: 'BBS98 KeyGen', val: `${c.bbs98_keygen_mean} ms`, sub: `P99: ${c.bbs98_keygen_p99} ms` },
+            { label: 'AES+BBS98 Encrypt', val: `${c.aes_bbs98_encryption_mean} ms`, sub: `P99: ${c.aes_bbs98_encryption_p99} ms` },
+            { label: 'Proxy Re-Encrypt', val: `${c.proxy_re_encryption_mean} ms`, sub: `P99: ${c.proxy_re_encryption_p99} ms` },
+            { label: 'Doctor Decrypt', val: `${c.doctor_decryption_mean} ms`, sub: `P99: ${c.doctor_decryption_p99} ms` },
+            { label: 'Sum of Means', val: `${c.sum_of_mean_component_latencies} ms`, sub: 'Arithmetic sum of 4 means' }
+          ];
+          const container = document.getElementById('bench-crypto-breakdown');
+          container.innerHTML = cards.map(item => `
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+              <div class="text-[10px] text-slate-400 uppercase">${escapeHTML(item.label)}</div>
+              <div class="text-base font-bold text-cyan-300 mt-1">${escapeHTML(item.val)}</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">${escapeHTML(item.sub)}</div>
+            </div>
+          `).join('');
+        }
+      } catch (e) {
+        console.error('Failed to load benchmark data:', e);
+      }
+    }
 
     // Doctor Accepts SOS Call
     async function doctorAcceptSOS() {
@@ -873,17 +1109,26 @@
           `Doctor Bob accepted emergency call ${currentCallId}. WebRTC telemetry signaling session active.`,
           'success'
         );
+      } else {
+        showGlobalAlert('ACCEPT ERROR', data.error || 'Could not accept SOS call', 'tamper');
       }
     }
 
     // Doctor Sends Precaution Guidance
     async function doctorPrescribe(message) {
       if (!currentCallId) currentCallId = "CALL-9014";
-      await fetch('/api/sos/precaution', {
+      const res = await fetch('/api/sos/precaution', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders('doctor') },
         body: JSON.stringify({ callId: currentCallId, message })
       });
+      const data = await res.json();
+      const logEl = document.getElementById('doctor-guidance-log');
+      if (res.ok && data.success) {
+        if (logEl) logEl.textContent = `[Sent to ${currentCallId} @ ${new Date().toLocaleTimeString()}]: ${message}`;
+      } else {
+        if (logEl) logEl.textContent = `[Error]: ${data.error || 'Failed to send guidance'}`;
+      }
     }
 
     // Render Chat Message in Patient Window (Safe DOM Construction - XSS Protected)
@@ -913,15 +1158,18 @@
       input.value = '';
       if (!currentCallId) currentCallId = "CALL-9014";
 
-      await fetch('/api/sos/precaution', {
+      const res = await fetch('/api/sos/precaution', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
         body: JSON.stringify({
           callId: currentCallId,
-          senderRole: 'patient',
           message
         })
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showGlobalAlert('CHAT ERROR', data.error || 'Failed to send message', 'tamper');
+      }
     }
 
     // Doctor Decrypts Record with BBS98 PRE
@@ -937,10 +1185,13 @@
       const box = document.getElementById('doctor-decrypted-box');
       if (data.success) {
         box.innerText = data.plaintext;
+        box.classList.remove('border-red-500');
         box.classList.add('border-emerald-500');
         showGlobalAlert('BBS98 PRE SUCCESS', `Record ${recordId} decrypted using Doctor Bob's private key via proxy re-encryption!`, 'success');
       } else {
-        box.innerText = "Error: " + data.error;
+        box.innerText = "Error: " + (data.error || 'Decryption failed');
+        box.classList.remove('border-emerald-500');
+        box.classList.add('border-red-500');
       }
     }
 
@@ -952,11 +1203,14 @@
 
       const res = await fetch('/api/tamper/simulate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders('patient') },
         body: JSON.stringify({ recordId, proxyGatewayIP, attackVector })
       });
 
       const data = await res.json();
+      if (!res.ok) {
+        showGlobalAlert('TAMPER SIMULATION BLOCKED', data.error || 'Request rejected', 'tamper');
+      }
       console.log('Tamper simulation result:', data);
     }
 
@@ -971,6 +1225,8 @@
       if (data.success) {
         showGlobalAlert('RECORD FROZEN', `Record ${recordId} has been successfully quarantined on-chain!`, 'success');
         loadRecords();
+      } else {
+        showGlobalAlert('QUARANTINE ERROR', data.error || 'Failed to quarantine record', 'tamper');
       }
     }
 
@@ -978,7 +1234,7 @@
     function showGlobalAlert(title, message, type = 'info') {
       const container = document.getElementById('global-alert-container');
       const alert = document.createElement('div');
-      
+
       const colors = {
         emergency: 'bg-red-950/90 border-red-600 text-red-200',
         tamper: 'bg-purple-950/90 border-purple-600 text-purple-200',
@@ -1007,19 +1263,22 @@
     }
 
     function handleIncomingTamperAlert(data) {
-      const r = data.report;
+      const r = data.report || {};
+      const proxyIP = (r.ingressSource && r.ingressSource.rawProxyIP) || r.rawProxyIP || 'Unknown Proxy';
+      const country = (r.geolocation && r.geolocation.country) || 'Unknown';
       showGlobalAlert(
         'SECURITY ALERT: UNAUTHORIZED TAMPER ATTEMPT DETECTED',
-        `Intruder ${r.attackerWallet.slice(0, 10)}... using Proxy IP ${r.rawProxyIP} (${r.geolocation.country}) attempted to overwrite ${r.recordId}. On-chain tx reverted! Gas consumed: ${r.gasUsed} gas.`,
+        `Intruder ${String(r.attackerWallet || '').slice(0, 10)}... using Proxy IP ${proxyIP} (${country}) attempted to overwrite ${r.recordId}. Tamper neutralized and state preserved! Gas logged: ${r.gasUsed} gas.`,
         'tamper'
       );
       renderForensicIncident(r);
     }
 
     function handleIncomingSOSAlert(data) {
+      const latency = Number.isFinite(data.signalingLatencyMs) ? data.signalingLatencyMs : (data.latencyMs || 15);
       showGlobalAlert(
         '1-CLICK EMERGENCY SOS DISPATCHED',
-        `Patient ${data.patient.slice(0, 8)}... triggered acute SOS. Telemetry received in ${data.signalingLatencyMs || data.latencyMs || 15} ms!`,
+        `Patient ${String(data.patient || '').slice(0, 8)}... triggered acute SOS. Telemetry received in ${latency} ms!`,
         'emergency'
       );
     }
@@ -1027,36 +1286,47 @@
     function renderForensicIncident(r) {
       const container = document.getElementById('forensic-incident-container');
       const div = document.createElement('div');
+      const proxyIP = (r.ingressSource && r.ingressSource.rawProxyIP) || r.rawProxyIP || 'Unknown';
+      const city = (r.geolocation && r.geolocation.city) || 'Unknown';
+      const country = (r.geolocation && r.geolocation.country) || 'Unknown';
+      const proxyType = (r.geolocation && r.geolocation.proxyType) || 'Unknown';
+
       div.className = "p-4 bg-slate-950 rounded-xl border border-purple-800/80 space-y-2";
       div.innerHTML = `
         <div class="flex justify-between items-center text-xs">
           <span class="font-bold text-purple-400">INCIDENT ID: ${escapeHTML(r.incidentId)}</span>
           <span class="text-emerald-400 font-bold">${escapeHTML(r.gasBoundCompliance)}</span>
         </div>
-        <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-300">
-          <div>Attacker: <span class="text-purple-300">${escapeHTML(r.attackerWallet)}</span></div>
-          <div>Proxy IP: <span class="text-cyan-300">${escapeHTML(r.rawProxyIP)}</span></div>
-          <div>Location: <span class="text-slate-200">${escapeHTML(r.geolocation.city)}, ${escapeHTML(r.geolocation.country)}</span></div>
-          <div>Proxy Classification: <span class="text-red-400 font-bold">${escapeHTML(r.geolocation.proxyType)}</span></div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-300">
+          <div>Attacker: <span class="text-purple-300 break-all">${escapeHTML(r.attackerWallet)}</span></div>
+          <div>Proxy IP: <span class="text-cyan-300">${escapeHTML(proxyIP)}</span></div>
+          <div>Location: <span class="text-slate-200">${escapeHTML(city)}, ${escapeHTML(country)}</span></div>
+          <div>Proxy Classification: <span class="text-red-400 font-bold">${escapeHTML(proxyType)}</span></div>
         </div>
         <div class="flex justify-between items-center pt-2 border-t border-slate-800 text-[11px]">
           <span class="text-amber-400">${escapeHTML(r.cryptographicAuditProof)}</span>
-          <button onclick="quarantineRecord('${escapeHTML(r.recordId)}')" class="px-3 py-1 bg-red-600/80 hover:bg-red-600 text-white rounded-lg text-[10px] font-bold">
+          <button type="button" class="quarantine-incident-btn px-3 py-1 bg-red-600/80 hover:bg-red-600 text-white rounded-lg text-[10px] font-bold">
             1-Click Quarantine Record
           </button>
         </div>
       `;
+      const qBtn = div.querySelector('.quarantine-incident-btn');
+      if (qBtn) qBtn.addEventListener('click', () => quarantineRecord(r.recordId));
       container.prepend(div);
     }
 
-    // Load Patient Records from Server with Sanitized Elements
+    // Load Patient Records from Server with Sanitized Elements & Sync Doctor Dropdown
     async function loadRecords() {
+      if (!sessionTokens.patient) return;
       const res = await fetch('/api/records', {
         headers: { ...getAuthHeaders('patient') }
       });
+      if (!res.ok) return;
       const records = await res.json();
       const tbody = document.getElementById('patient-records-tbody');
+      const doctorSelect = document.getElementById('doctor-record-select');
       tbody.innerHTML = '';
+      if (doctorSelect) doctorSelect.innerHTML = '';
 
       records.forEach(r => {
         const tr = document.createElement('tr');
@@ -1077,11 +1347,30 @@
               ${r.isFrozen ? 'QUARANTINED' : 'ACTIVE'}
             </span>
           </td>
-          <td class="py-3 px-4 text-right">
-            ${r.isFrozen ? '<span class="text-xs text-red-400 font-bold">LOCKED</span>' : `<button onclick="quarantineRecord('${safeRecordId}')" class="text-xs text-red-400 hover:text-red-300 font-bold">Quarantine</button>`}
-          </td>
+          <td class="py-3 px-4 text-right action-cell"></td>
         `;
+        const actionCell = tr.querySelector('.action-cell');
+        if (r.isFrozen) {
+          const lockedSpan = document.createElement('span');
+          lockedSpan.className = 'text-xs text-red-400 font-bold';
+          lockedSpan.textContent = 'LOCKED';
+          actionCell.appendChild(lockedSpan);
+        } else {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'text-xs text-red-400 hover:text-red-300 font-bold';
+          btn.textContent = 'Quarantine';
+          btn.addEventListener('click', () => quarantineRecord(r.recordId));
+          actionCell.appendChild(btn);
+        }
         tbody.appendChild(tr);
+
+        if (doctorSelect) {
+          const opt = document.createElement('option');
+          opt.value = r.recordId;
+          opt.textContent = `${r.recordId} (Jane Alice Doe - ${r.recordType}${r.isFrozen ? ' [QUARANTINED]' : ''})`;
+          doctorSelect.appendChild(opt);
+        }
       });
     }
 
@@ -1091,9 +1380,14 @@
     }
 
     async function submitUpload() {
-      const recordId = document.getElementById('modal-record-id').value;
+      const recordId = document.getElementById('modal-record-id').value.trim();
       const recordType = document.getElementById('modal-record-type').value;
       const content = document.getElementById('modal-content').value;
+
+      if (!recordId) {
+        showGlobalAlert('VALIDATION ERROR', 'Record ID is required.', 'tamper');
+        return;
+      }
 
       const res = await fetch('/api/records/upload', {
         method: 'POST',
@@ -1106,15 +1400,19 @@
         toggleUploadModal();
         showGlobalAlert('RECORD UPLOADED', `Record ${recordId} encrypted with AES-256-GCM + BBS98 and pinned to IPFS CID: ${data.ipfsCID.slice(0, 16)}...`, 'success');
         loadRecords();
+      } else {
+        showGlobalAlert('UPLOAD ERROR', data.error || 'Failed to upload record', 'tamper');
       }
     }
 
     // Initial setup on window load
-    window.onload = () => {
+    window.addEventListener('DOMContentLoaded', async () => {
       lucide.createIcons();
+      await loadHealthDiagnostics();
+      await initDemoSessions();
       initEventStream();
-      loadRecords();
-    };
+      await Promise.all([loadRecords(), refreshConsentStatus(), loadBenchmarkData()]);
+    });
   </script>
 </body>
 </html>

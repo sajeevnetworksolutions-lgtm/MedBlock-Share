@@ -5,6 +5,8 @@
  */
 
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { ethers } = require('ethers');
 const EventEmitter = require('events');
 
@@ -13,14 +15,15 @@ class BlockchainEngine extends EventEmitter {
     super();
     this.records = new Map();
     this.consents = new Map(); // `${patient}:${doctor}` => Consent
-    this.patientRecords = new Map(); // patient => Set<recordId>
+    this.patientRecords = new Map(); // patient.toLowerCase() => Set<recordId>
     this.recordTamperCount = new Map();
     this.emergencyAlerts = [];
     this.tamperAuditLog = [];
-    this.activeEmergencyAccess = new Map(); // patient => EmergencyAccess
-    this.delegationKeyStore = new Map(); // Ordinary in-memory application key store (NOT a hardware-backed secure enclave or TEE; NOT on-chain storage)
+    this.activeEmergencyAccess = new Map(); // patient.toLowerCase() => EmergencyAccess
+    this.delegationKeyStore = new Map(); // Ordinary in-memory/local application key store (NOT a hardware-backed secure enclave or TEE; NOT on-chain storage)
     this.blockNumber = 18459201;
 
+    this.stateFile = options.stateFile || null;
     this.rpcUrl = options.rpcUrl || process.env.RPC_URL || null;
     this.contractAddress = options.contractAddress || process.env.CONTRACT_ADDRESS || null;
     this.isContractConnected = false;
@@ -35,7 +38,70 @@ class BlockchainEngine extends EventEmitter {
       owner: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
     };
 
-    this.initDemoData();
+    if (this.stateFile && fs.existsSync(this.stateFile)) {
+      this.loadState();
+    } else {
+      this.initDemoData();
+      this.saveState();
+    }
+  }
+
+  loadState() {
+    try {
+      const raw = fs.readFileSync(this.stateFile, 'utf8');
+      const data = JSON.parse(raw);
+      if (typeof data.blockNumber === 'number') this.blockNumber = data.blockNumber;
+      if (Array.isArray(data.records)) {
+        for (const [k, v] of data.records) this.records.set(k, v);
+      }
+      if (Array.isArray(data.consents)) {
+        for (const [k, v] of data.consents) this.consents.set(k, v);
+      }
+      if (Array.isArray(data.patientRecords)) {
+        for (const [k, arr] of data.patientRecords) {
+          this.patientRecords.set(k.toLowerCase(), new Set(arr));
+        }
+      }
+      if (Array.isArray(data.recordTamperCount)) {
+        for (const [k, v] of data.recordTamperCount) this.recordTamperCount.set(k, v);
+      }
+      if (Array.isArray(data.activeEmergencyAccess)) {
+        for (const [k, v] of data.activeEmergencyAccess) this.activeEmergencyAccess.set(k.toLowerCase(), v);
+      }
+      if (Array.isArray(data.delegationKeyStore)) {
+        for (const [k, v] of data.delegationKeyStore) this.delegationKeyStore.set(k, v);
+      }
+      if (Array.isArray(data.emergencyAlerts)) this.emergencyAlerts = data.emergencyAlerts;
+      if (Array.isArray(data.tamperAuditLog)) this.tamperAuditLog = data.tamperAuditLog;
+    } catch (err) {
+      console.error('[BlockchainEngine] Warning: failed to load persisted state, initializing fresh:', err.message);
+      this.initDemoData();
+      this.saveState();
+    }
+  }
+
+  saveState() {
+    if (!this.stateFile) return;
+    try {
+      const dir = path.dirname(this.stateFile);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const payload = {
+        blockNumber: this.blockNumber,
+        records: Array.from(this.records.entries()),
+        consents: Array.from(this.consents.entries()),
+        patientRecords: Array.from(this.patientRecords.entries()).map(([k, set]) => [k, Array.from(set)]),
+        recordTamperCount: Array.from(this.recordTamperCount.entries()),
+        activeEmergencyAccess: Array.from(this.activeEmergencyAccess.entries()),
+        delegationKeyStore: Array.from(this.delegationKeyStore.entries()),
+        emergencyAlerts: this.emergencyAlerts,
+        tamperAuditLog: this.tamperAuditLog
+      };
+      const tmpPath = this.stateFile + '.tmp';
+      fs.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), 'utf8');
+      fs.renameSync(tmpPath, this.stateFile);
+    } catch (err) {
+      console.error('[BlockchainEngine] Warning: failed to persist state:', err.message);
+    }
   }
 
   initDemoData() {
@@ -53,10 +119,11 @@ class BlockchainEngine extends EventEmitter {
       isFrozen: false
     });
 
-    if (!this.patientRecords.has(this.accounts.patient)) {
-      this.patientRecords.set(this.accounts.patient, new Set());
+    const patKey = this.accounts.patient.toLowerCase();
+    if (!this.patientRecords.has(patKey)) {
+      this.patientRecords.set(patKey, new Set());
     }
-    this.patientRecords.get(this.accounts.patient).add(demoId);
+    this.patientRecords.get(patKey).add(demoId);
   }
 
   registerRecord({ caller, recordId, ipfsCID, dataHash, recordType, c1, c2 }) {
@@ -80,10 +147,11 @@ class BlockchainEngine extends EventEmitter {
     };
 
     this.records.set(recordId, record);
-    if (!this.patientRecords.has(caller)) {
-      this.patientRecords.set(caller, new Set());
+    const patKey = caller.toLowerCase();
+    if (!this.patientRecords.has(patKey)) {
+      this.patientRecords.set(patKey, new Set());
     }
-    this.patientRecords.get(caller).add(recordId);
+    this.patientRecords.get(patKey).add(recordId);
 
     const event = {
       eventName: "RecordRegistered",
@@ -98,6 +166,7 @@ class BlockchainEngine extends EventEmitter {
       gasUsed: 84210
     };
 
+    this.saveState();
     this.emit("RecordRegistered", event);
     return event;
   }
@@ -139,6 +208,7 @@ class BlockchainEngine extends EventEmitter {
       gasUsed: 46120
     };
 
+    this.saveState();
     this.emit("ConsentGranted", event);
     return event;
   }
@@ -154,6 +224,13 @@ class BlockchainEngine extends EventEmitter {
     // Delete delegation key from proxy store upon revocation
     this.delegationKeyStore.delete(key);
 
+    // Clear active emergency access if granted to this revoked doctor
+    const patKey = caller.toLowerCase();
+    const em = this.activeEmergencyAccess.get(patKey);
+    if (em && em.authorizedDoctor && em.authorizedDoctor.toLowerCase() === doctor.toLowerCase()) {
+      this.activeEmergencyAccess.delete(patKey);
+    }
+
     const event = {
       eventName: "ConsentRevoked",
       patient: caller,
@@ -164,6 +241,7 @@ class BlockchainEngine extends EventEmitter {
       gasUsed: 29400
     };
 
+    this.saveState();
     this.emit("ConsentRevoked", event);
     return event;
   }
@@ -250,6 +328,7 @@ class BlockchainEngine extends EventEmitter {
     };
 
     this.emergencyAlerts.push(alert);
+    this.saveState();
     this.emit("EmergencySOSTriggered", alert);
     return alert;
   }
@@ -263,6 +342,8 @@ class BlockchainEngine extends EventEmitter {
     recordId,
     newCID,
     newDataHash,
+    newC1,
+    newC2,
     proxyGatewayIP,
     attackVector,
     attackPayload,
@@ -302,6 +383,7 @@ class BlockchainEngine extends EventEmitter {
       };
 
       this.tamperAuditLog.push(tamperEvent);
+      this.saveState();
       this.emit("UnauthorizedTamperAttempt", tamperEvent);
 
       return {
@@ -314,7 +396,10 @@ class BlockchainEngine extends EventEmitter {
 
     record.ipfsCID = newCID;
     record.dataHash = newDataHash;
+    if (newC1) record.c1 = newC1;
+    if (newC2) record.c2 = newC2;
     record.lastModified = timestamp;
+    this.saveState();
 
     return {
       success: true,
@@ -357,6 +442,7 @@ class BlockchainEngine extends EventEmitter {
     };
 
     this.tamperAuditLog.push(tamperEvent);
+    this.saveState();
     this.emit("UnauthorizedTamperAttempt", tamperEvent);
     return tamperEvent;
   }
@@ -382,12 +468,13 @@ class BlockchainEngine extends EventEmitter {
       gasUsed: 26500
     };
 
+    this.saveState();
     this.emit("RecordQuarantined", event);
     return event;
   }
 
   getPatientRecordIds(patient) {
-    const set = this.patientRecords.get(patient) || this.patientRecords.get(patient.toLowerCase());
+    const set = this.patientRecords.get(patient.toLowerCase()) || this.patientRecords.get(patient);
     return set ? Array.from(set) : [];
   }
 }

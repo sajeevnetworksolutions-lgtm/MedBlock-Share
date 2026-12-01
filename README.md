@@ -167,7 +167,7 @@ MedBlock-Share/
 │   └── mimic3_results.json         # Raw persisted benchmark measurements
 ├── test/
 │   ├── comprehensive_suite.test.js # 20 automated unit/integration/crypto/contract tests
-│   ├── e2e_server_pipeline.test.js # 18 live server HTTP pipeline tests
+│   ├── e2e_server_pipeline.test.js # 21 live server HTTP pipeline tests
 │   └── test_cross_crypto.py        # Python <-> Node.js cross-language crypto test
 ├── docs/
 │   ├── RESEARCH_PAPER.md           # Full 12-section research paper manuscript
@@ -206,7 +206,7 @@ npx hardhat compile
 
 ### Step 3: Run the Complete Test Suite
 ```bash
-# 1. Full-Stack Automated Tests (38 tests: 38 passed, 0 failed)
+# 1. Full-Stack Automated Tests (41 tests: 41 passed, 0 failed)
 node --test test/comprehensive_suite.test.js test/e2e_server_pipeline.test.js
 # Or simply: npm test
 
@@ -228,7 +228,7 @@ node crypto_pre/bbs98.js
 # 7. Synthetic ICU-Like Scenario Benchmark (10,000 Records)
 python benchmark/mimic3_benchmark.py
 ```
-*(Combined, 48 automated test cases pass with a 100% pass rate across the full stack).*
+*(Combined, 51 automated test cases pass with 0 failures across the automated suites).*
 
 ### Step 4: Start the Live Application
 ```bash

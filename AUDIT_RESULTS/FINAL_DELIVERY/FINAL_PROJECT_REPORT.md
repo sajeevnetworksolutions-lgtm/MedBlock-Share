@@ -34,7 +34,7 @@ The project addresses the fundamental conflict in medical informatics: the need 
 5. **Empirical Benchmarking on 10,000 Records (Synthetic ICU Scenario):**
    - Validated on a 10,000-record Synthetic ICU-Like Clinical Scenario Benchmark with standard critical care telemetry ranges, confirming 99.40% storage cost savings for structured records ($33.60 native vs $0.2016 MedBlock on Polygon L2) and 99.9987% savings for bulk imaging files ($137.63 native vs $0.0018 MedBlock on Polygon L2) under illustrative scenario models.
 6. **Comprehensive Automated Test Suite:**
-   - **48 Automated Test Cases:** 20 comprehensive unit/integration tests + 18 live HTTP server pipeline tests via `node --test` (38/38 passing in `npm test`), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
+   - **51 Automated Test Cases:** 20 comprehensive unit/integration tests + 21 live HTTP server pipeline tests via `node --test` (41/41 passing in `npm test`), plus 10 Hardhat EVM contract tests (`test/medblock.test.js`) passing on in-process EVM node with verified receipt gas = 30,652.
    - Cross-language cryptographic interoperability verified (100% bit-for-bit match via `python test/test_cross_crypto.py`).
    - Direct end-to-end verification script (`node scripts/verify_direct.js`) passing 11 strict assertion checkpoints with non-zero exit safety.
 7. **End-to-End Security Hardening:**
@@ -111,7 +111,7 @@ The project addresses the fundamental conflict in medical informatics: the need 
 
 ## 4. Key Metrics and Verification Evidence
 
-- **Automated Test Results:** 48 automated test cases (20 comprehensive unit/integration + 18 live HTTP pipeline + 10 Hardhat EVM contract tests), 100% passing (0 failures). Standalone verification scripts (`verify_direct.js`, `test_cross_crypto.py`, `mimic3_benchmark.py`) passing with exit code 0.
+- **Automated Test Results:** 51 automated test cases (20 comprehensive unit/integration + 21 live HTTP pipeline + 10 Hardhat EVM contract tests), 51 passing (0 failures). Standalone verification scripts (`verify_direct.js`, `test_cross_crypto.py`, `mimic3_benchmark.py`) passing with exit code 0.
 - **Smart Contract Compilation:** `npx hardhat compile` exits with code 0 and 0 warnings (Solidity 0.8.24, viaIR: true).
 - **Emergency Tele-Triage Latency ($N = 1,000$ Trials):**
   - Local Telemetry Microbenchmark: **0.0065 ms mean** (median: 0.0056 ms, P95: 0.0114 ms, P99: 0.0156 ms) $\le 380$ ms (**COMPLIANT**)

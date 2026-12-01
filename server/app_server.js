@@ -12,7 +12,6 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const url = require('url');
 const crypto = require('crypto');
 const { ethers } = require('ethers');
 
@@ -49,23 +48,88 @@ class PushRelay {
   }
 }
 
+const DATA_DIR = process.env.MEDBLOCK_DATA_DIR
+  ? path.resolve(process.env.MEDBLOCK_DATA_DIR)
+  : path.join(__dirname, '../data');
+const PERSIST_RUNTIME_STATE = Boolean(process.env.MEDBLOCK_DATA_DIR) || (require.main === module);
+
 const pushRelay = new PushRelay();
-const ipfs = new IPFSNode(path.join(__dirname, '../data/ipfs_chunks'));
-const blockchain = new BlockchainEngine();
+const ipfs = new IPFSNode(path.join(DATA_DIR, 'ipfs_chunks'));
+const blockchain = new BlockchainEngine({
+  stateFile: PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'blockchain_state.json') : null
+});
 const daemon = new ForensicAlertDaemon(blockchain, pushRelay);
 const teleTriage = new TeleTriageHub(pushRelay);
 const prePipeline = new MedBlockPipelineJS();
 
-// Demo Patient Alice & Doctor Bob Keypairs
-const aliceKeys = prePipeline.bbs98.generateKeypair();
-const bobKeys = prePipeline.bbs98.generateKeypair();
+function isSimulationEnvironment() {
+  return (
+    blockchain.executionMode === 'LOCAL_SIMULATION_TESTBED' &&
+    !blockchain.isContractConnected &&
+    process.env.NODE_ENV !== 'production'
+  );
+}
+
+// Load or generate local simulation testbed keypairs (never hardcoded in source; persisted in gitignored data/ when running standalone)
+function loadOrCreateSimulationKeys() {
+  const keysPath = path.join(DATA_DIR, 'simulation_keys.json');
+  if (PERSIST_RUNTIME_STATE && fs.existsSync(keysPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(keysPath, 'utf8'));
+      if (parsed.aliceKeys?.sk && parsed.bobKeys?.sk) {
+        return parsed;
+      }
+    } catch (e) {}
+  }
+  const generated = {
+    aliceKeys: prePipeline.bbs98.generateKeypair(),
+    bobKeys: prePipeline.bbs98.generateKeypair()
+  };
+  if (PERSIST_RUNTIME_STATE) {
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(keysPath, JSON.stringify(generated, null, 2), { encoding: 'utf8', mode: 0o600 });
+    } catch (e) {}
+  }
+  return generated;
+}
+
+const { aliceKeys, bobKeys } = loadOrCreateSimulationKeys();
 const demoRekey = prePipeline.bbs98.generateRekey(aliceKeys.sk, bobKeys.sk);
 
 // Initialize demo re-encryption delegation in proxy key store (Local Simulation Testbed only)
-blockchain.delegationKeyStore.set(
-  `${blockchain.accounts.patient.toLowerCase()}:${blockchain.accounts.doctor.toLowerCase()}`,
-  demoRekey
-);
+if (isSimulationEnvironment()) {
+  blockchain.delegationKeyStore.set(
+    `${blockchain.accounts.patient.toLowerCase()}:${blockchain.accounts.doctor.toLowerCase()}`,
+    demoRekey
+  );
+}
+
+async function ensureDemoRecordSeeded() {
+  if (!isSimulationEnvironment()) return;
+  const demoRec = blockchain.records.get('EHR-2026-9041');
+  if (demoRec && !demoRec.isFrozen && !ipfs.isPinned(demoRec.ipfsCID)) {
+    const demoPlaintext = Buffer.from(
+      "SYNTHETIC DEMO CLINICAL RECORD (Jane Alice Doe - Non-Real Test Data)\n" +
+      "Study: Cardiac CT Baseline & 12-Lead ECG Telemetry\n" +
+      "Findings: Sinus tachycardia (138 bpm), ST-elevation monitoring baseline.\n" +
+      "Status: Encrypted under Patient Alice PK via AES-256-GCM + BBS98 PRE."
+    );
+    const enc = prePipeline.encryptMedicalRecord(demoPlaintext, aliceKeys.pk);
+    const resChunk = await ipfs.add(Buffer.from(enc.ciphertext, 'hex'), {
+      recordId: 'EHR-2026-9041',
+      recordType: demoRec.recordType,
+      iv: enc.iv,
+      tag: enc.tag,
+      dataHash: enc.dataHash
+    });
+    demoRec.ipfsCID = resChunk.cid;
+    demoRec.dataHash = "0x" + enc.dataHash;
+    demoRec.c1 = enc.c1;
+    demoRec.c2 = enc.c2;
+    blockchain.saveState();
+  }
+}
 
 // Pre-seed demo active emergency call for testing / dashboard demo in simulation testbed
 teleTriage.activeCalls.set("CALL-9014", {
@@ -84,24 +148,37 @@ teleTriage.activeCalls.set("CALL-9014", {
 
 // Cryptographic Authentication, Nonce & Session Token State
 const activeNonces = new Map(); // address => { nonce, createdAt }
-const activeSessions = new Map(); // token => { address, role, expiresAt }
+const activeSessions = new Map(); // token => { address, role, expiresAt, isDemo }
 const ipRateLimits = new Map(); // ip => { count, resetAt }
 
-// Pre-seeded local test/demo session tokens
-const DEMO_TOKENS = {
-  patient: "demo-token-patient-alice-90214",
-  doctor: "demo-token-doctor-bob-cardiology-771"
-};
-activeSessions.set(DEMO_TOKENS.patient, {
-  address: blockchain.accounts.patient.toLowerCase(),
-  role: "patient",
-  expiresAt: Date.now() + 86400000 * 365
-});
-activeSessions.set(DEMO_TOKENS.doctor, {
-  address: blockchain.accounts.doctor.toLowerCase(),
-  role: "doctor",
-  expiresAt: Date.now() + 86400000 * 365
-});
+// Explicitly revoked/compromised legacy static demo tokens (must ALWAYS be rejected)
+const COMPROMISED_LEGACY_TOKENS = new Set([
+  "demo-token-patient-alice-90214",
+  "demo-token-doctor-bob-cardiology-771"
+]);
+
+// Ephemeral per-process random tokens restricted strictly to LOCAL_SIMULATION_TESTBED
+const DEMO_TOKENS = isSimulationEnvironment()
+  ? {
+      patient: crypto.randomBytes(32).toString('hex'),
+      doctor: crypto.randomBytes(32).toString('hex')
+    }
+  : { patient: null, doctor: null };
+
+if (isSimulationEnvironment()) {
+  activeSessions.set(DEMO_TOKENS.patient, {
+    address: blockchain.accounts.patient.toLowerCase(),
+    role: "patient",
+    isDemo: true,
+    expiresAt: Date.now() + 7200000 // 2-hour bounded session
+  });
+  activeSessions.set(DEMO_TOKENS.doctor, {
+    address: blockchain.accounts.doctor.toLowerCase(),
+    role: "doctor",
+    isDemo: true,
+    expiresAt: Date.now() + 7200000 // 2-hour bounded session
+  });
+}
 
 // In-memory User Authentication & Profile Registry
 const userProfiles = new Map();
@@ -138,15 +215,16 @@ function extractClientIP(req) {
   return remote;
 }
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  'http://localhost:4000',
+  'http://127.0.0.1:4000',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000'
+]);
+
 function getCORSOrigin(req) {
-  const origin = req.headers['origin'];
-  const ALLOWED = [
-    'http://localhost:3000',
-    'http://127.0.0.1:4000',
-    'http://localhost:4000',
-    'http://127.0.0.1:3000'
-  ];
-  if (origin && (ALLOWED.includes(origin) || origin.startsWith('http://127.0.0.1:') || origin.startsWith('http://localhost:'))) {
+  const origin = req && req.headers ? req.headers['origin'] : null;
+  if (origin && ALLOWED_CORS_ORIGINS.has(origin)) {
     return origin;
   }
   return 'http://127.0.0.1:4000';
@@ -170,7 +248,7 @@ function requireAuthentication(req, parsedUrl) {
   if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.slice(7).trim();
   } else if (parsedUrl && parsedUrl.query && parsedUrl.query.token) {
-    token = parsedUrl.query.token;
+    token = String(parsedUrl.query.token).trim();
   }
 
   if (!token) {
@@ -178,6 +256,14 @@ function requireAuthentication(req, parsedUrl) {
       session: null,
       statusCode: 401,
       error: "Authentication required: missing Bearer token in Authorization header or query parameter"
+    };
+  }
+
+  if (COMPROMISED_LEGACY_TOKENS.has(token)) {
+    return {
+      session: null,
+      statusCode: 401,
+      error: "Authentication failed: legacy compromised demo token has been revoked"
     };
   }
 
@@ -199,6 +285,16 @@ function requireAuthentication(req, parsedUrl) {
     };
   }
 
+  // Ensure demo sessions cannot grant access outside local simulation testbed
+  if (session.isDemo && !isSimulationEnvironment()) {
+    activeSessions.delete(token);
+    return {
+      session: null,
+      statusCode: 403,
+      error: "Forbidden: demo credentials cannot grant access outside local simulation testbed"
+    };
+  }
+
   return { session, statusCode: 200, error: null };
 }
 
@@ -207,21 +303,51 @@ function sendJSON(res, statusCode, data, req = null) {
   res.writeHead(statusCode, {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': origin,
+    'Vary': 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Forwarded-For, X-Real-IP'
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY'
   });
   res.end(JSON.stringify(data));
 }
 
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB body cap
+
 function parseBody(req) {
   return new Promise((resolve, reject) => {
-    let body = '';
-    req.on('data', chunk => body += chunk);
+    let bytes = 0;
+    const chunks = [];
+    let aborted = false;
+
+    req.on('data', chunk => {
+      if (aborted) return;
+      bytes += chunk.length;
+      if (bytes > MAX_BODY_BYTES) {
+        aborted = true;
+        const err = new Error('Request payload exceeds maximum allowed size (2 MB)');
+        err.statusCode = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
     req.on('end', () => {
+      if (aborted) return;
+      const bodyStr = Buffer.concat(chunks).toString('utf8').trim();
+      if (!bodyStr) return resolve({});
       try {
-        resolve(body ? JSON.parse(body) : {});
+        const parsed = JSON.parse(bodyStr);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          const err = new Error('Request body must be a JSON object');
+          err.statusCode = 400;
+          return reject(err);
+        }
+        resolve(parsed);
       } catch (e) {
-        resolve(body);
+        const err = new Error('Malformed JSON payload');
+        err.statusCode = 400;
+        reject(err);
       }
     });
     req.on('error', reject);
@@ -229,7 +355,12 @@ function parseBody(req) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const parsedUrl = url.parse(req.url, true);
+  try {
+  const whatwgUrl = new URL(req.url, 'http://127.0.0.1');
+  const parsedUrl = {
+    pathname: whatwgUrl.pathname,
+    query: Object.fromEntries(whatwgUrl.searchParams.entries())
+  };
   const pathname = parsedUrl.pathname;
   const method = req.method;
   const clientIP = extractClientIP(req);
@@ -244,8 +375,9 @@ const server = http.createServer(async (req, res) => {
     const origin = getCORSOrigin(req);
     res.writeHead(204, {
       'Access-Control-Allow-Origin': origin,
+      'Vary': 'Origin',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Forwarded-For, X-Real-IP'
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization'
     });
     return res.end();
   }
@@ -364,6 +496,31 @@ const server = http.createServer(async (req, res) => {
     }, req);
   }
 
+  // 1d. Simulation-Only Demo Session Bootstrap (Strictly gated to LOCAL_SIMULATION_TESTBED loopback)
+  if (pathname === '/api/auth/demo-session' && method === 'POST') {
+    if (!isSimulationEnvironment()) {
+      return sendJSON(res, 403, { error: "Forbidden: demo session bootstrap is disabled outside local simulation testbed" }, req);
+    }
+    const remote = req.socket.remoteAddress || '';
+    if (!TRUSTED_PROXIES.has(remote)) {
+      return sendJSON(res, 403, { error: "Forbidden: demo session bootstrap is restricted to local loopback clients" }, req);
+    }
+    const body = await parseBody(req);
+    const reqRole = (body.role || 'patient').toLowerCase();
+    if (reqRole !== 'patient' && reqRole !== 'doctor') {
+      return sendJSON(res, 400, { error: "Invalid demo role: must be 'patient' or 'doctor'" }, req);
+    }
+    const address = (reqRole === 'doctor' ? blockchain.accounts.doctor : blockchain.accounts.patient).toLowerCase();
+    const token = crypto.randomBytes(32).toString('hex');
+    activeSessions.set(token, {
+      address,
+      role: reqRole,
+      isDemo: true,
+      expiresAt: Date.now() + 7200000 // 2-hour session
+    });
+    return sendJSON(res, 200, { success: true, token, address, role: reqRole }, req);
+  }
+
   // 2. User Authentication & Registration
   if (pathname === '/api/auth/register' && method === 'POST') {
     const body = await parseBody(req);
@@ -371,21 +528,53 @@ const server = http.createServer(async (req, res) => {
     if (!address || !role) {
       return sendJSON(res, 400, { error: "Address and role are required" }, req);
     }
+    if (!ethers.isAddress(address)) {
+      return sendJSON(res, 400, { error: "Invalid Ethereum address format" }, req);
+    }
+    const cleanRole = String(role).toLowerCase();
+    if (cleanRole !== 'patient' && cleanRole !== 'doctor') {
+      return sendJSON(res, 400, { error: "Invalid role: must be 'patient' or 'doctor'" }, req);
+    }
+    if (pk && !prePipeline.bbs98.validatePublicKey(pk)) {
+      return sendJSON(res, 400, { error: "Invalid BBS98 public key: failed prime-order subgroup validation" }, req);
+    }
+
+    const cleanAddr = address.toLowerCase();
+    const existing = userProfiles.get(cleanAddr);
+    if (existing) {
+      const auth = requireAuthentication(req, parsedUrl);
+      const isSelfAuth = !auth.error && auth.session.address === cleanAddr;
+      const roleChanged = existing.role !== cleanRole;
+      const pkChanged = pk && existing.pk !== pk;
+      if ((roleChanged || pkChanged) && !isSelfAuth) {
+        return sendJSON(res, 409, { error: "Forbidden: cannot alter role or public key of existing registered profile without authentication" }, req);
+      }
+      const updated = {
+        ...existing,
+        name: name || existing.name,
+        pk: (isSelfAuth && pk) ? pk : existing.pk
+      };
+      userProfiles.set(cleanAddr, updated);
+      return sendJSON(res, 200, { success: true, profile: updated }, req);
+    }
 
     const profile = {
-      address,
-      role: role.toLowerCase(),
-      name: name || (role === "doctor" ? "Dr. Specialist" : "Patient User"),
-      pk: pk || (role === "doctor" ? bobKeys.pk : aliceKeys.pk),
+      address: ethers.getAddress(cleanAddr),
+      role: cleanRole,
+      name: name || (cleanRole === "doctor" ? "Dr. Specialist" : "Patient User"),
+      pk: pk || (cleanRole === "doctor" ? bobKeys.pk : aliceKeys.pk),
       registeredAt: Date.now()
     };
 
-    userProfiles.set(address.toLowerCase(), profile);
+    userProfiles.set(cleanAddr, profile);
     return sendJSON(res, 200, { success: true, profile }, req);
   }
 
   if (pathname === '/api/auth/profile' && method === 'GET') {
-    const address = parsedUrl.query.address || blockchain.accounts.patient;
+    const address = parsedUrl.query.address;
+    if (!address || !ethers.isAddress(address)) {
+      return sendJSON(res, 400, { error: "Valid Ethereum address query parameter required" }, req);
+    }
     const profile = userProfiles.get(address.toLowerCase());
     if (profile) return sendJSON(res, 200, profile, req);
     return sendJSON(res, 404, { error: "User profile not found" }, req);
@@ -434,6 +623,63 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, recordsList, req);
   }
 
+  // 4b. Retrieve Encrypted Record Ciphertext & Metadata (Protected)
+  if (pathname === '/api/records/ciphertext' && method === 'GET') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+    const recordId = parsedUrl.query.recordId;
+    if (!recordId) {
+      return sendJSON(res, 400, { error: "recordId query parameter required" }, req);
+    }
+
+    const record = blockchain.records.get(recordId);
+    if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
+    if (record.isFrozen) {
+      return sendJSON(res, 423, { error: "Record is quarantined due to security alert" }, req);
+    }
+
+    const patientLower = record.patient.toLowerCase();
+    if (session.address !== patientLower) {
+      const isDoctor = session.role === 'doctor';
+      const consent = blockchain.getDoctorConsent(record.patient, session.address);
+      const em = blockchain.activeEmergencyAccess ? blockchain.activeEmergencyAccess.get(patientLower) : null;
+      const now = Math.floor(Date.now() / 1000);
+      const hasEmergency = em && em.active && em.authorizedDoctor.toLowerCase() === session.address && em.expiry > now;
+      if (!isDoctor || (!consent.isAuthorized && !hasEmergency)) {
+        return sendJSON(res, 403, { error: "Forbidden: caller lacks authorization to retrieve this record ciphertext" }, req);
+      }
+    }
+
+    try {
+      const encryptedBytes = await ipfs.cat(record.ipfsCID);
+      const meta = ipfs.getMetadata(record.ipfsCID);
+      if (!meta || !meta.iv || !meta.tag) {
+        return sendJSON(res, 422, { success: false, error: "Missing or corrupted encryption metadata in storage adapter" }, req);
+      }
+      return sendJSON(res, 200, {
+        success: true,
+        recordId: record.recordId,
+        patient: record.patient,
+        recordType: record.recordType,
+        ipfsCID: record.ipfsCID,
+        dataHash: record.dataHash,
+        c1: record.c1,
+        c2: record.c2,
+        ciphertext: encryptedBytes.toString('hex'),
+        iv: meta.iv,
+        tag: meta.tag
+      }, req);
+    } catch (err) {
+      return sendJSON(res, 422, {
+        success: false,
+        error: "Storage integrity verification failed: " + err.message
+      }, req);
+    }
+  }
+
   // 5. Upload & Encrypt Medical Record (AES-256-GCM + BBS98) (Protected)
   if (pathname === '/api/records/upload' && method === 'POST') {
     const auth = requireAuthentication(req, parsedUrl);
@@ -443,50 +689,160 @@ const server = http.createServer(async (req, res) => {
     const session = auth.session;
 
     const body = await parseBody(req);
-    const { recordId, patient, recordType, content, fileBase64 } = body;
+    const { recordId, patient, recordType, content, fileBase64, encryptedPayload } = body;
 
     // Enforce patient ownership independently of request-body fields:
     if (patient && patient.toLowerCase() !== session.address) {
       return sendJSON(res, 403, { error: "Forbidden: cannot register records for a different patient address" }, req);
     }
+    if (session.role !== 'patient') {
+      return sendJSON(res, 403, { error: "Forbidden: only patient accounts can upload patient EHR records" }, req);
+    }
     const recordOwner = session.address;
+    const cleanRecordId = recordId ? String(recordId).trim() : ("EHR-" + Date.now());
+    if (blockchain.records.has(cleanRecordId)) {
+      return sendJSON(res, 409, { error: `Record already registered: ${cleanRecordId}` }, req);
+    }
 
-    const dataBuffer = fileBase64
-      ? Buffer.from(fileBase64, 'base64')
-      : Buffer.from(content || "CONFIDENTIAL EHR TELEMETRY RECORD");
+    let encrypted;
+    if (encryptedPayload && typeof encryptedPayload === 'object') {
+      const { ciphertextHex, iv, tag, c1, c2, dataHash } = encryptedPayload;
+      if (!ciphertextHex || !/^[0-9a-fA-F]+$/.test(ciphertextHex) || ciphertextHex.length % 2 !== 0) {
+        return sendJSON(res, 400, { error: "Invalid client ciphertextHex format" }, req);
+      }
+      if (!iv || !/^[0-9a-fA-F]{24}$/.test(iv)) {
+        return sendJSON(res, 400, { error: "Invalid AES-GCM IV (expected 24 hex characters / 12 bytes)" }, req);
+      }
+      if (!tag || !/^[0-9a-fA-F]{32}$/.test(tag)) {
+        return sendJSON(res, 400, { error: "Invalid AES-GCM auth tag (expected 32 hex characters / 16 bytes)" }, req);
+      }
+      if (!c1 || !c2) {
+        return sendJSON(res, 400, { error: "Missing BBS98 encapsulation fields (c1, c2)" }, req);
+      }
+      const ctBuf = Buffer.from(ciphertextHex, 'hex');
+      const tagBuf = Buffer.from(tag, 'hex');
+      const computedHash = crypto.createHash('sha256').update(Buffer.concat([ctBuf, tagBuf])).digest('hex');
+      encrypted = {
+        ciphertext: ciphertextHex,
+        iv,
+        tag,
+        c1,
+        c2,
+        dataHash: dataHash ? String(dataHash).replace(/^0x/, '') : computedHash
+      };
+    } else {
+      const dataBuffer = fileBase64
+        ? Buffer.from(fileBase64, 'base64')
+        : Buffer.from(content || "CONFIDENTIAL EHR TELEMETRY RECORD");
 
-    // Client-side AES-256-GCM + BBS98 Encryption under Patient PK
-    const profile = userProfiles.get(recordOwner) || {};
-    const pk = profile.pk || aliceKeys.pk;
-    const encrypted = prePipeline.encryptMedicalRecord(dataBuffer, pk);
+      // Client-side AES-256-GCM + BBS98 Encryption under Patient PK (simulation convenience)
+      const profile = userProfiles.get(recordOwner) || {};
+      const pk = profile.pk || aliceKeys.pk;
+      encrypted = prePipeline.encryptMedicalRecord(dataBuffer, pk);
+    }
 
     // Add Encrypted Chunks to IPFS (with persistent on-disk metadata)
     const ipfsRecord = await ipfs.add(Buffer.from(encrypted.ciphertext, 'hex'), {
-      recordId,
-      recordType,
+      recordId: cleanRecordId,
+      recordType: recordType || "GENERAL_EHR",
       iv: encrypted.iv,
       tag: encrypted.tag,
       dataHash: encrypted.dataHash
     });
 
     // Register on-chain metadata
-    const event = blockchain.registerRecord({
-      caller: recordOwner,
-      recordId: recordId || "EHR-" + Date.now(),
-      ipfsCID: ipfsRecord.cid,
-      dataHash: "0x" + encrypted.dataHash,
-      recordType: recordType || "GENERAL_EHR",
-      c1: encrypted.c1,
-      c2: encrypted.c2
-    });
+    let event;
+    try {
+      event = blockchain.registerRecord({
+        caller: recordOwner,
+        recordId: cleanRecordId,
+        ipfsCID: ipfsRecord.cid,
+        dataHash: "0x" + encrypted.dataHash,
+        recordType: recordType || "GENERAL_EHR",
+        c1: encrypted.c1,
+        c2: encrypted.c2
+      });
+    } catch (e) {
+      return sendJSON(res, 400, { success: false, error: e.message }, req);
+    }
 
-    pushRelay.broadcast("RECORD_REGISTERED", { recordId, event, ipfsRecord });
+    pushRelay.broadcast("RECORD_REGISTERED", { recordId: cleanRecordId, event, ipfsRecord });
 
     return sendJSON(res, 200, {
       success: true,
       recordId: event.recordId,
       ipfsCID: ipfsRecord.cid,
       event,
+      encryptionMetadata: {
+        iv: encrypted.iv,
+        tag: encrypted.tag,
+        c1: encrypted.c1,
+        c2: encrypted.c2,
+        dataHash: encrypted.dataHash
+      }
+    }, req);
+  }
+
+  // 5b. Authorized Patient Record Update (Protected)
+  if (pathname === '/api/records/update' && method === 'POST') {
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+    const session = auth.session;
+
+    const body = await parseBody(req);
+    const { recordId, content, encryptedPayload } = body;
+    if (!recordId) {
+      return sendJSON(res, 400, { error: "recordId is required" }, req);
+    }
+
+    const record = blockchain.records.get(recordId);
+    if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
+    if (record.isFrozen) {
+      return sendJSON(res, 423, { error: "Record is quarantined due to security alert" }, req);
+    }
+    if (record.patient.toLowerCase() !== session.address) {
+      return sendJSON(res, 403, { error: "Forbidden: only the patient owner can authorize record updates" }, req);
+    }
+
+    let encrypted;
+    if (encryptedPayload && typeof encryptedPayload === 'object') {
+      const { ciphertextHex, iv, tag, c1, c2, dataHash } = encryptedPayload;
+      if (!ciphertextHex || !iv || !tag || !c1 || !c2) {
+        return sendJSON(res, 400, { error: "Incomplete encryptedPayload fields" }, req);
+      }
+      const computedHash = crypto.createHash('sha256').update(Buffer.concat([Buffer.from(ciphertextHex, 'hex'), Buffer.from(tag, 'hex')])).digest('hex');
+      encrypted = { ciphertext: ciphertextHex, iv, tag, c1, c2, dataHash: dataHash || computedHash };
+    } else {
+      const profile = userProfiles.get(session.address) || {};
+      const pk = profile.pk || aliceKeys.pk;
+      encrypted = prePipeline.encryptMedicalRecord(Buffer.from(content || "UPDATED EHR RECORD"), pk);
+    }
+
+    const ipfsRecord = await ipfs.add(Buffer.from(encrypted.ciphertext, 'hex'), {
+      recordId,
+      recordType: record.recordType,
+      iv: encrypted.iv,
+      tag: encrypted.tag,
+      dataHash: encrypted.dataHash
+    });
+
+    const updateRes = blockchain.tamperProtectedUpdate({
+      caller: session.address,
+      recordId,
+      newCID: ipfsRecord.cid,
+      newDataHash: "0x" + encrypted.dataHash,
+      newC1: encrypted.c1,
+      newC2: encrypted.c2,
+      signatureValid: true
+    });
+
+    return sendJSON(res, 200, {
+      success: true,
+      recordId,
+      ipfsCID: ipfsRecord.cid,
+      record: updateRes.record,
       encryptionMetadata: {
         iv: encrypted.iv,
         tag: encrypted.tag,
@@ -514,12 +870,18 @@ const server = http.createServer(async (req, res) => {
     }
     const callerAddress = session.address;
     const targetDoctor = doctor || blockchain.accounts.doctor;
+    if (!ethers.isAddress(targetDoctor)) {
+      return sendJSON(res, 400, { error: "Invalid target doctor Ethereum address" }, req);
+    }
+    if (targetDoctor.toLowerCase() === callerAddress) {
+      return sendJSON(res, 400, { error: "Doctor address cannot be identical to patient address" }, req);
+    }
+
     let rk = reEncryptionKey;
     if (!rk) {
-      const isSimTestbed = blockchain.executionMode === "LOCAL_SIMULATION_TESTBED" && !blockchain.isContractConnected;
       const isDemoPair = callerAddress === blockchain.accounts.patient.toLowerCase() &&
                          targetDoctor.toLowerCase() === blockchain.accounts.doctor.toLowerCase();
-      if (isSimTestbed && isDemoPair) {
+      if (isSimulationEnvironment() && isDemoPair) {
         rk = demoRekey;
       } else {
         return sendJSON(res, 400, {
@@ -528,13 +890,18 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    const event = blockchain.grantDoctorConsent({
-      caller: callerAddress,
-      doctor: targetDoctor,
-      expiry: expiry || (Math.floor(Date.now() / 1000) + 86400 * 30),
-      reEncryptionKey: rk,
-      delegationHash
-    });
+    let event;
+    try {
+      event = blockchain.grantDoctorConsent({
+        caller: callerAddress,
+        doctor: targetDoctor,
+        expiry: expiry || (Math.floor(Date.now() / 1000) + 86400 * 30),
+        reEncryptionKey: rk,
+        delegationHash
+      });
+    } catch (e) {
+      return sendJSON(res, 400, { success: false, error: e.message }, req);
+    }
 
     // Verify raw re-encryption key is NEVER returned in response
     return sendJSON(res, 200, {
@@ -617,6 +984,9 @@ const server = http.createServer(async (req, res) => {
 
     const record = blockchain.records.get(recordId);
     if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
+    if (record.isFrozen) {
+      return sendJSON(res, 423, { error: "Record is quarantined due to security alert" }, req);
+    }
 
     const targetDoctor = session.address;
 
@@ -651,11 +1021,18 @@ const server = http.createServer(async (req, res) => {
     }
     const session = auth.session;
 
+    if (session.role !== 'doctor') {
+      return sendJSON(res, 403, { error: "Forbidden: only authorized doctors can decrypt clinical records" }, req);
+    }
+
     const body = await parseBody(req);
     const { recordId } = body;
 
     const record = blockchain.records.get(recordId);
     if (!record) return sendJSON(res, 404, { error: "Record not found" }, req);
+    if (record.isFrozen) {
+      return sendJSON(res, 423, { error: "Record is quarantined due to security alert" }, req);
+    }
 
     const doctorAddress = session.address;
     const consent = blockchain.getDoctorConsent(record.patient, doctorAddress);
@@ -669,14 +1046,19 @@ const server = http.createServer(async (req, res) => {
 
     // Retrieve confidential delegation key from in-memory application store
     const rekey = blockchain.getProxyDelegationKey(record.patient, doctorAddress);
-    if (!rekey && !hasEmergency) {
-      return sendJSON(res, 403, { error: "Proxy lacks delegation key for transformation" }, req);
+    if (!rekey) {
+      return sendJSON(res, 403, { error: "Proxy lacks active delegation key for PRE transformation" }, req);
+    }
+
+    if (!isSimulationEnvironment() || doctorAddress !== blockchain.accounts.doctor.toLowerCase()) {
+      return sendJSON(res, 400, {
+        success: false,
+        error: "Server-side decryption helper is restricted to Dr. Bob in local simulation testbed; retrieve transformed ciphertext via /api/crypto/proxy-transform and /api/records/ciphertext and decrypt client-side."
+      }, req);
     }
 
     try {
-      const transformed = rekey
-        ? prePipeline.proxyTransform(record.c1, record.c2, rekey)
-        : { c1Prime: record.c1, c2: record.c2 };
+      const transformed = prePipeline.proxyTransform(record.c1, record.c2, rekey);
 
       const encryptedBytes = await ipfs.cat(record.ipfsCID);
       const meta = ipfs.getMetadata(record.ipfsCID);
@@ -726,6 +1108,9 @@ const server = http.createServer(async (req, res) => {
     }
     const sosPatient = session.address;
     const targetDoctor = doctor || blockchain.accounts.doctor;
+    if (!ethers.isAddress(targetDoctor)) {
+      return sendJSON(res, 400, { error: "Invalid designated doctor Ethereum address" }, req);
+    }
 
     const alert = teleTriage.triggerEmergencySOS({
       patient: sosPatient,
@@ -768,6 +1153,9 @@ const server = http.createServer(async (req, res) => {
     if (!call) {
       return sendJSON(res, 404, { error: "Call not found" }, req);
     }
+    if (call.status === 'TERMINATED') {
+      return sendJSON(res, 409, { error: "Call has already been terminated" }, req);
+    }
 
     const doctorAddress = session.address;
     const accepted = teleTriage.acceptCall(callId, doctorAddress);
@@ -788,6 +1176,9 @@ const server = http.createServer(async (req, res) => {
     const call = teleTriage.getCall(callId);
     if (!call) {
       return sendJSON(res, 404, { error: "Call not found" }, req);
+    }
+    if (call.status === 'TERMINATED') {
+      return sendJSON(res, 409, { error: "Cannot exchange signaling on a terminated call" }, req);
     }
 
     const callerAddress = session.address;
@@ -822,6 +1213,9 @@ const server = http.createServer(async (req, res) => {
     if (!call) {
       return sendJSON(res, 404, { error: "Call not found" }, req);
     }
+    if (call.status === 'TERMINATED') {
+      return sendJSON(res, 409, { error: "Call is already terminated" }, req);
+    }
 
     const callerAddress = session.address;
     const isPatient = call.patient && call.patient.toLowerCase() === callerAddress;
@@ -833,6 +1227,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     const terminated = teleTriage.terminateCall(callId, reason);
+    const patKey = call.patient ? call.patient.toLowerCase() : null;
+    if (patKey) {
+      const hasOtherActive = teleTriage.getActiveCalls().some(
+        c => c.status !== 'TERMINATED' && c.patient && c.patient.toLowerCase() === patKey
+      );
+      if (!hasOtherActive) {
+        blockchain.activeEmergencyAccess.delete(patKey);
+        blockchain.saveState();
+      }
+    }
     return sendJSON(res, 200, { success: true, terminated }, req);
   }
 
@@ -850,6 +1254,9 @@ const server = http.createServer(async (req, res) => {
     const call = teleTriage.getCall(callId);
     if (!call) {
       return sendJSON(res, 404, { error: "Call not found" }, req);
+    }
+    if (call.status === 'TERMINATED') {
+      return sendJSON(res, 409, { error: "Cannot send guidance to a terminated call" }, req);
     }
 
     const callerAddress = session.address;
@@ -882,17 +1289,33 @@ const server = http.createServer(async (req, res) => {
     return sendJSON(res, 200, { success: true, msg }, req);
   }
 
-  // 16. Active Calls List (Protected)
+  // 16. Active Calls List (Protected & Scoped to Participant)
   if (pathname === '/api/sos/calls' && method === 'GET') {
     const auth = requireAuthentication(req, parsedUrl);
     if (auth.error) {
       return sendJSON(res, auth.statusCode, { error: auth.error }, req);
     }
-    return sendJSON(res, 200, teleTriage.getActiveCalls(), req);
+    const session = auth.session;
+    const isSentinel = session.address === blockchain.accounts.sentinel.toLowerCase();
+    const visibleCalls = teleTriage.getActiveCalls().filter(c => {
+      if (isSentinel) return true;
+      return (c.patient && c.patient.toLowerCase() === session.address) ||
+             (c.doctor && c.doctor.toLowerCase() === session.address) ||
+             (c.connectedDoctor && c.connectedDoctor.toLowerCase() === session.address);
+    });
+    return sendJSON(res, 200, visibleCalls, req);
   }
 
-  // 17. Tamper Attack Simulation (Examiner Testbed)
+  // 17. Tamper Attack Simulation (Examiner Testbed - Restricted to Local Simulation Testbed & Authenticated)
   if (pathname === '/api/tamper/simulate' && method === 'POST') {
+    if (!isSimulationEnvironment()) {
+      return sendJSON(res, 403, { error: "Forbidden: tamper simulation endpoint is disabled outside local simulation testbed" }, req);
+    }
+    const auth = requireAuthentication(req, parsedUrl);
+    if (auth.error) {
+      return sendJSON(res, auth.statusCode, { error: auth.error }, req);
+    }
+
     const body = await parseBody(req);
     const {
       attackerWallet,
@@ -902,23 +1325,36 @@ const server = http.createServer(async (req, res) => {
       attackVector
     } = body;
 
+    const targetRecordId = recordId || "EHR-2026-9041";
+    const targetRecord = blockchain.records.get(targetRecordId);
+    if (!targetRecord) {
+      return sendJSON(res, 404, { success: false, error: `Target record ${targetRecordId} does not exist` }, req);
+    }
+    if (targetRecord.isFrozen) {
+      return sendJSON(res, 423, { success: false, error: `Target record ${targetRecordId} is quarantined` }, req);
+    }
+
     // Distinguish observed server socket IP from simulated testbed parameter
     const observedSocketIP = clientIP;
     const reportedProxyIP = proxyGatewayIP || "194.26.29.112:8080 (Tor-Exit)";
 
-    const result = blockchain.tamperProtectedUpdate({
-      caller: attackerWallet || blockchain.accounts.attacker,
-      recordId: recordId || "EHR-2026-9041",
-      newCID: fakeCID || "QmMaliciousInjectedCorruptedPayload0000000000",
-      newDataHash: "0xdeadbeef1337badc0de",
-      proxyGatewayIP: reportedProxyIP,
-      observedSocketIP,
-      attackVector: attackVector || "UNAUTHORIZED_RECORD_OVERWRITE_INJECTION",
-      attackPayload: "0xdeadbeef1337badc0de",
-      signatureValid: false
-    });
+    try {
+      const result = blockchain.tamperProtectedUpdate({
+        caller: attackerWallet || blockchain.accounts.attacker,
+        recordId: targetRecordId,
+        newCID: fakeCID || "QmMaliciousInjectedCorruptedPayload0000000000",
+        newDataHash: "0xdeadbeef1337badc0de",
+        proxyGatewayIP: reportedProxyIP,
+        observedSocketIP,
+        attackVector: attackVector || "UNAUTHORIZED_RECORD_OVERWRITE_INJECTION",
+        attackPayload: "0xdeadbeef1337badc0de",
+        signatureValid: false
+      });
 
-    return sendJSON(res, 200, result, req);
+      return sendJSON(res, 200, result, req);
+    } catch (err) {
+      return sendJSON(res, 400, { success: false, error: err.message }, req);
+    }
   }
 
   // 18. Emergency Record Quarantine (Protected)
@@ -959,20 +1395,53 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 19. Forensic Incidents Log (Protected)
+  // 19. Forensic Incidents Log (Protected & Scoped to Authorized Parties)
   if (pathname === '/api/forensics/incidents' && method === 'GET') {
     const auth = requireAuthentication(req, parsedUrl);
     if (auth.error) {
       return sendJSON(res, auth.statusCode, { error: auth.error }, req);
     }
-    return sendJSON(res, 200, daemon.getIncidents(), req);
+    const session = auth.session;
+    const isSentinel = session.address === blockchain.accounts.sentinel.toLowerCase();
+    const visibleIncidents = daemon.getIncidents().filter(inc => {
+      if (isSentinel) return true;
+      const targetPatient = inc.targetPatient ? inc.targetPatient.toLowerCase() : '';
+      if (targetPatient === session.address) return true;
+      if (session.role === 'doctor') {
+        const consent = blockchain.getDoctorConsent(targetPatient, session.address);
+        if (consent.isAuthorized) return true;
+      }
+      return false;
+    });
+    return sendJSON(res, 200, visibleIncidents, req);
   }
 
-  // 20. Static File Serving (Web3 Clinical Dashboard)
-  let filePath = path.join(__dirname, '../client/public', pathname === '/' ? 'index.html' : pathname);
+  // 20. Static File Serving (Web3 Clinical Dashboard - Path Traversal Protected)
+  const publicRoot = path.resolve(__dirname, '../client/public');
+  const rawPathname = (req.url || '/').split('?')[0];
+  let cleanPathname;
+  try {
+    cleanPathname = decodeURIComponent(rawPathname || '/');
+  } catch (e) {
+    return sendJSON(res, 400, { error: "Invalid URI encoding" }, req);
+  }
+  if (
+    cleanPathname.includes('..') ||
+    cleanPathname.includes('\\') ||
+    cleanPathname.includes('\0') ||
+    path.basename(cleanPathname).startsWith('.')
+  ) {
+    return sendJSON(res, 403, { error: "Forbidden: invalid file path" }, req);
+  }
 
-  if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-    const ext = path.extname(filePath).toLowerCase();
+  const relativePath = cleanPathname === '/' ? 'index.html' : cleanPathname.replace(/^[/]+/, '');
+  const resolvedFilePath = path.resolve(publicRoot, relativePath);
+  if (resolvedFilePath !== publicRoot && !resolvedFilePath.startsWith(publicRoot + path.sep)) {
+    return sendJSON(res, 403, { error: "Forbidden: path traversal rejected" }, req);
+  }
+
+  if (fs.existsSync(resolvedFilePath) && fs.statSync(resolvedFilePath).isFile()) {
+    const ext = path.extname(resolvedFilePath).toLowerCase();
     const mimeTypes = {
       '.html': 'text/html',
       '.js': 'text/javascript',
@@ -982,23 +1451,42 @@ const server = http.createServer(async (req, res) => {
       '.svg': 'image/svg+xml'
     };
     const contentType = mimeTypes[ext] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': contentType });
-    fs.createReadStream(filePath).pipe(res);
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY'
+    });
+    fs.createReadStream(resolvedFilePath).pipe(res);
     return;
   }
 
-  // Fallback to index.html for Single Page Application routing
-  const indexPath = path.join(__dirname, '../client/public/index.html');
-  if (fs.existsSync(indexPath)) {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    fs.createReadStream(indexPath).pipe(res);
-    return;
+  // Fallback to index.html for extensionless Single Page Application routes (non-API routes)
+  if (!cleanPathname.startsWith('/api/') && !path.extname(cleanPathname)) {
+    const indexPath = path.join(publicRoot, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      res.writeHead(200, {
+        'Content-Type': 'text/html',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY'
+      });
+      fs.createReadStream(indexPath).pipe(res);
+      return;
+    }
   }
 
-  sendJSON(res, 404, { error: "Resource Not Found" });
+  sendJSON(res, 404, { error: "Resource Not Found" }, req);
+  } catch (err) {
+    const status = err && err.statusCode ? err.statusCode : 500;
+    if (!res.headersSent) {
+      sendJSON(res, status, { error: err.message || "Internal Server Error" }, req);
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+  }
 });
 
-function startServer(port = PORT, host = '127.0.0.1') {
+async function startServer(port = PORT, host = '127.0.0.1') {
+  await ensureDemoRecordSeeded();
   return new Promise((resolve) => {
     server.listen(port, host, () => {
       const actualPort = server.address().port;
@@ -1008,7 +1496,7 @@ function startServer(port = PORT, host = '127.0.0.1') {
       console.log(` [*] Server URL:              http://${host}:${actualPort}`);
       console.log(` [*] SSE Event Stream:        http://${host}:${actualPort}/api/events`);
       console.log(` [*] Health Diagnostics:      http://${host}:${actualPort}/api/health`);
-      console.log(` [*] MIMIC-III Benchmark:     http://${host}:${actualPort}/api/benchmark`);
+      console.log(` [*] Synthetic ICU Bench:     http://${host}:${actualPort}/api/benchmark`);
       console.log(` [*] Patient Alice Address:   ${blockchain.accounts.patient}`);
       console.log(` [*] Doctor Bob Address:      ${blockchain.accounts.doctor}`);
       console.log(` [*] Attacker Eve Address:    ${blockchain.accounts.attacker}`);
@@ -1021,6 +1509,13 @@ function startServer(port = PORT, host = '127.0.0.1') {
 
 if (require.main === module) {
   startServer(PORT);
+  const gracefulShutdown = () => {
+    blockchain.saveState();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on('SIGINT', gracefulShutdown);
+  process.on('SIGTERM', gracefulShutdown);
 }
 
 module.exports = {
@@ -1033,5 +1528,6 @@ module.exports = {
   pushRelay,
   activeSessions,
   activeNonces,
-  DEMO_TOKENS
+  DEMO_TOKENS,
+  isSimulationEnvironment
 };

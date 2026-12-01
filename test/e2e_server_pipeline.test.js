@@ -18,9 +18,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { ethers } = require('ethers');
-const { startServer, server, activeSessions, DEMO_TOKENS } = require('../server/app_server.js');
+const { startServer, server, activeSessions, DEMO_TOKENS, blockchain } = require('../server/app_server.js');
+const { BlockchainEngine } = require('../server/blockchain_engine.js');
 const { IPFSNode } = require('../server/ipfs_node.js');
+const { MedBlockPipelineJS } = require('../crypto_pre/bbs98.js');
 
 let testPort;
 let serverInstance;
@@ -434,6 +439,88 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     assert.ok(missingRekeyNonDemoRes.json.error.includes('client-generated PRE re-encryption key is mandatory'));
   });
 
+  await t.test('3e. Compromised Legacy Token Revocation, Path Traversal, Malformed JSON & Hijack Prevention', async () => {
+    // 1. Compromised legacy static bearer tokens must be strictly rejected
+    const legacyPatientRes = await httpRequest({
+      path: '/api/records',
+      headers: { 'Authorization': 'Bearer demo-token-patient-alice-90214' }
+    });
+    assert.equal(legacyPatientRes.status, 401);
+    assert.ok(legacyPatientRes.json.error.includes('revoked'));
+
+    const legacyDoctorRes = await httpRequest({
+      path: '/api/records',
+      headers: { 'Authorization': 'Bearer demo-token-doctor-bob-cardiology-771' }
+    });
+    assert.equal(legacyDoctorRes.status, 401);
+
+    // 2. Demo credentials and bootstrap must be rejected outside LOCAL_SIMULATION_TESTBED
+    const tempDemoToken = 'temp-demo-isolation-check-' + Date.now();
+    activeSessions.set(tempDemoToken, {
+      address: '0x70997970c51812dc3a010c7d01b50e0d17dc79c8',
+      role: 'patient',
+      isDemo: true,
+      expiresAt: Date.now() + 7200000
+    });
+    const prevMode = blockchain.executionMode;
+    blockchain.executionMode = 'PRODUCTION_MAINNET';
+    try {
+      const blockedDemoUse = await httpRequest({
+        path: '/api/records',
+        headers: { 'Authorization': `Bearer ${tempDemoToken}` }
+      });
+      assert.equal(blockedDemoUse.status, 403);
+      assert.ok(blockedDemoUse.json.error.includes('outside local simulation testbed'));
+
+      const blockedBootstrap = await httpRequest({
+        path: '/api/auth/demo-session',
+        method: 'POST',
+        body: { role: 'patient' }
+      });
+      assert.equal(blockedBootstrap.status, 403);
+    } finally {
+      blockchain.executionMode = prevMode;
+    }
+
+    // 3. Path traversal rejection on static server
+    const traversalRes = await httpRequest({ path: '/../../package.json' });
+    assert.equal(traversalRes.status, 403);
+    const dotfileRes = await httpRequest({ path: '/.env' });
+    assert.equal(dotfileRes.status, 403);
+
+    // 4. Malformed JSON rejection (400 instead of silent fallback)
+    const badJsonRes = await httpRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      body: '{"broken_json": '
+    });
+    assert.equal(badJsonRes.status, 400);
+
+    // 5. Unauthenticated profile hijack rejection
+    const hijackRes = await httpRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      body: {
+        address: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', // Alice
+        role: 'doctor' // Trying to flip Alice to doctor without auth
+      }
+    });
+    assert.equal(hijackRes.status, 409);
+
+    // 6. Unauthenticated /api/tamper/simulate must be rejected
+    const unauthTamperRes = await httpRequest({
+      path: '/api/tamper/simulate',
+      method: 'POST',
+      body: { recordId: 'EHR-2026-9041' }
+    });
+    assert.equal(unauthTamperRes.status, 401);
+
+    // 7. Static HTML must NOT contain hardcoded legacy demo tokens
+    const htmlRes = await httpRequest({ path: '/' });
+    assert.ok(!htmlRes.raw.includes('demo-token-patient-alice-90214'));
+    assert.ok(!htmlRes.raw.includes('demo-token-doctor-bob-cardiology-771'));
+  });
+
   let createdRecordId;
   let createdIPFSCID;
   await t.test('4. Medical Record Creation & Hybrid Encryption (AES-GCM + BBS98 + IPFS)', async () => {
@@ -580,6 +667,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
       path: '/api/tamper/simulate',
       method: 'POST',
       headers: {
+        'Authorization': `Bearer ${DEMO_TOKENS.patient}`,
         'X-Forwarded-For': '194.26.29.112' // Tor exit node test IP
       },
       body: {
@@ -674,6 +762,277 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     });
     assert.equal(termRes.status, 200);
     assert.equal(termRes.json.terminated.status, 'TERMINATED');
+
+    // 5. Subsequent signal/precaution/terminate on terminated call must be rejected with 409
+    const postTermSignal = await httpRequest({
+      path: '/api/sos/signal',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
+      body: { callId: emergencyCallId, signal: { type: 'candidate' } }
+    });
+    assert.equal(postTermSignal.status, 409);
+
+    const postTermPrecaution = await httpRequest({
+      path: '/api/sos/precaution',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
+      body: { callId: emergencyCallId, message: 'Late message' }
+    });
+    assert.equal(postTermPrecaution.status, 409);
+
+    // 6. Doctor decrypt after SOS termination (or consent revocation during SOS) must return 403 (never 422)
+    const postSosDecrypt = await httpRequest({
+      path: '/api/crypto/doctor-decrypt',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${DEMO_TOKENS.doctor}` },
+      body: { recordId: createdRecordId }
+    });
+    assert.equal(postSosDecrypt.status, 403);
+  });
+
+  await t.test('11b. Isolated Synthetic Accounts Full Client-Encrypted Patient -> Doctor -> Quarantine Workflow', async () => {
+    const pipeline = new MedBlockPipelineJS();
+    const synthPatWallet = ethers.Wallet.createRandom();
+    const synthDocWallet = ethers.Wallet.createRandom();
+    const patKeys = pipeline.bbs98.generateKeypair();
+    const docKeys = pipeline.bbs98.generateKeypair();
+
+    // Register both isolated synthetic accounts
+    const regPat = await httpRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      body: { address: synthPatWallet.address, role: 'patient', name: 'Synthetic Patient X', pk: patKeys.pk }
+    });
+    assert.equal(regPat.status, 200);
+
+    const regDoc = await httpRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      body: { address: synthDocWallet.address, role: 'doctor', name: 'Synthetic Doctor Y', pk: docKeys.pk }
+    });
+    assert.equal(regDoc.status, 200);
+
+    // Authenticate both via real EIP-191 nonce & signature
+    async function walletLogin(wallet) {
+      const nRes = await httpRequest({ path: `/api/auth/nonce?address=${wallet.address}` });
+      assert.equal(nRes.status, 200);
+      const sig = await wallet.signMessage(nRes.json.message);
+      const lRes = await httpRequest({
+        path: '/api/auth/login',
+        method: 'POST',
+        body: { address: wallet.address, signature: sig, nonce: nRes.json.nonce }
+      });
+      assert.equal(lRes.status, 200);
+      return lRes.json.token;
+    }
+
+    const patToken = await walletLogin(synthPatWallet);
+    const docToken = await walletLogin(synthDocWallet);
+
+    // Patient encrypts clinical payload client-side & uploads ciphertext
+    const originalPlaintext = 'SYNTHETIC EHR PAYLOAD: Blood Pressure 120/80, Sinus Rhythm.';
+    const enc = pipeline.encryptMedicalRecord(Buffer.from(originalPlaintext, 'utf8'), patKeys.pk);
+    const recId = 'EHR-SYNTH-ISO-' + Date.now();
+
+    const upRes = await httpRequest({
+      path: '/api/records/upload',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patToken}` },
+      body: {
+        recordId: recId,
+        recordType: 'SYNTHETIC_LAB_REPORT',
+        encryptedPayload: {
+          ciphertextHex: enc.ciphertext,
+          iv: enc.iv,
+          tag: enc.tag,
+          c1: enc.c1,
+          c2: enc.c2,
+          dataHash: enc.dataHash
+        }
+      }
+    });
+    assert.equal(upRes.status, 200);
+    assert.ok(upRes.json.ipfsCID.startsWith('Qm'));
+
+    // Owner retrieves ciphertext & decrypts client-side with patKeys.sk
+    const ownerDl = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${recId}`,
+      headers: { 'Authorization': `Bearer ${patToken}` }
+    });
+    assert.equal(ownerDl.status, 200);
+    const ownerDecrypted = pipeline.patientDecryptRecord(
+      ownerDl.json.c1, ownerDl.json.c2, patKeys.sk,
+      ownerDl.json.ciphertext, ownerDl.json.iv, ownerDl.json.tag
+    );
+    assert.equal(ownerDecrypted.toString('utf8'), originalPlaintext);
+
+    // Doctor blocked before consent
+    const docBlocked = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${recId}`,
+      headers: { 'Authorization': `Bearer ${docToken}` }
+    });
+    assert.equal(docBlocked.status, 403);
+
+    // Patient grants consent with client-generated rk_{A->B}
+    const rk = pipeline.bbs98.generateRekey(patKeys.sk, docKeys.sk);
+    const gRes = await httpRequest({
+      path: '/api/consent/grant',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patToken}` },
+      body: { doctor: synthDocWallet.address, reEncryptionKey: rk }
+    });
+    assert.equal(gRes.status, 200);
+    assert.equal(gRes.json.event.delegationHash, ethers.keccak256(ethers.toUtf8Bytes(rk)));
+
+    // Doctor transforms & retrieves ciphertext, decrypts client-side with docKeys.sk
+    const trRes = await httpRequest({
+      path: '/api/crypto/proxy-transform',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${docToken}` },
+      body: { recordId: recId, doctor: synthDocWallet.address }
+    });
+    assert.equal(trRes.status, 200);
+
+    const docDl = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${recId}`,
+      headers: { 'Authorization': `Bearer ${docToken}` }
+    });
+    assert.equal(docDl.status, 200);
+    const docDecrypted = pipeline.doctorDecryptRecord(
+      trRes.json.c1Prime, trRes.json.c2, docKeys.sk,
+      docDl.json.ciphertext, docDl.json.iv, docDl.json.tag
+    );
+    assert.equal(docDecrypted.toString('utf8'), originalPlaintext);
+
+    // Authorized owner record update succeeds
+    const updatedText = 'SYNTHETIC EHR PAYLOAD V2: Follow-up stable.';
+    const enc2 = pipeline.encryptMedicalRecord(Buffer.from(updatedText, 'utf8'), patKeys.pk);
+    const updRes = await httpRequest({
+      path: '/api/records/update',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patToken}` },
+      body: {
+        recordId: recId,
+        encryptedPayload: {
+          ciphertextHex: enc2.ciphertext,
+          iv: enc2.iv,
+          tag: enc2.tag,
+          c1: enc2.c1,
+          c2: enc2.c2,
+          dataHash: enc2.dataHash
+        }
+      }
+    });
+    assert.equal(updRes.status, 200);
+
+    // Patient revokes consent -> Doctor blocked again
+    const revRes = await httpRequest({
+      path: '/api/consent/revoke',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patToken}` },
+      body: { doctor: synthDocWallet.address }
+    });
+    assert.equal(revRes.status, 200);
+    const docBlockedAfter = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${recId}`,
+      headers: { 'Authorization': `Bearer ${docToken}` }
+    });
+    assert.equal(docBlockedAfter.status, 403);
+
+    // Unrelated patient cannot see Alice's calls or incidents (scoped visibility)
+    const callsScoped = await httpRequest({
+      path: '/api/sos/calls',
+      headers: { 'Authorization': `Bearer ${patToken}` }
+    });
+    assert.equal(callsScoped.status, 200);
+    assert.equal(callsScoped.json.length, 0);
+
+    const incScoped = await httpRequest({
+      path: '/api/forensics/incidents',
+      headers: { 'Authorization': `Bearer ${patToken}` }
+    });
+    assert.equal(incScoped.status, 200);
+    assert.equal(incScoped.json.length, 0);
+
+    // Patient quarantines record -> access and tamper simulation return 423 Locked
+    const qRes = await httpRequest({
+      path: '/api/tamper/quarantine',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patToken}` },
+      body: { recordId: recId, reason: 'QA Isolation Lock Test' }
+    });
+    assert.equal(qRes.status, 200);
+
+    const lockedDl = await httpRequest({
+      path: `/api/records/ciphertext?recordId=${recId}`,
+      headers: { 'Authorization': `Bearer ${patToken}` }
+    });
+    assert.equal(lockedDl.status, 423);
+
+    const lockedTamper = await httpRequest({
+      path: '/api/tamper/simulate',
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${patToken}` },
+      body: { recordId: recId }
+    });
+    assert.equal(lockedTamper.status, 423);
+  });
+
+  await t.test('11c. Full Restart Persistence & Corrupted Storage Fail-Closed Check', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'medblock-qa-'));
+    try {
+      const stateFile = path.join(tmpDir, 'blockchain_state.json');
+      const ipfsDir = path.join(tmpDir, 'ipfs');
+      const pipeline = new MedBlockPipelineJS();
+      const alice = pipeline.bbs98.generateKeypair();
+      const bob = pipeline.bbs98.generateKeypair();
+      const rk = pipeline.bbs98.generateRekey(alice.sk, bob.sk);
+
+      // Boot 1: Create record + consent + pin
+      const bc1 = new BlockchainEngine({ stateFile });
+      const ipfs1 = new IPFSNode(ipfsDir);
+      const enc = pipeline.encryptMedicalRecord(Buffer.from('PERSIST_TEST_PAYLOAD'), alice.pk);
+      const chunk = await ipfs1.add(Buffer.from(enc.ciphertext, 'hex'), { iv: enc.iv, tag: enc.tag });
+      bc1.registerRecord({
+        caller: bc1.accounts.patient,
+        recordId: 'EHR-PERSIST-01',
+        ipfsCID: chunk.cid,
+        dataHash: '0x' + enc.dataHash,
+        c1: enc.c1,
+        c2: enc.c2
+      });
+      bc1.grantDoctorConsent({
+        caller: bc1.accounts.patient,
+        doctor: bc1.accounts.doctor,
+        reEncryptionKey: rk
+      });
+
+      // Boot 2: Fresh instances loading from disk
+      const bc2 = new BlockchainEngine({ stateFile });
+      const ipfs2 = new IPFSNode(ipfsDir);
+      const loadedRec = bc2.getRecord('EHR-PERSIST-01', bc2.accounts.doctor);
+      assert.equal(loadedRec.ipfsCID, chunk.cid);
+      const loadedBytes = await ipfs2.cat(chunk.cid);
+      const loadedMeta = ipfs2.getMetadata(chunk.cid);
+      const re = pipeline.proxyTransform(loadedRec.c1, loadedRec.c2, bc2.getProxyDelegationKey(bc2.accounts.patient, bc2.accounts.doctor));
+      const pt = pipeline.doctorDecryptRecord(re.c1Prime, re.c2, bob.sk, loadedBytes.toString('hex'), loadedMeta.iv, loadedMeta.tag);
+      assert.equal(pt.toString('utf8'), 'PERSIST_TEST_PAYLOAD');
+
+      // Corrupted ciphertext must fail multihash verification
+      const datPath = path.join(ipfsDir, `${chunk.cid}.dat`);
+      fs.writeFileSync(datPath, Buffer.from('CORRUPTED_BYTES'));
+      await assert.rejects(() => ipfs2.cat(chunk.cid), /integrity verification failure/);
+
+      // Missing metadata must fail safely
+      const metaPath = path.join(ipfsDir, `${chunk.cid}.meta.json`);
+      fs.unlinkSync(metaPath);
+      assert.throws(() => ipfs2.getMetadata(chunk.cid), /Missing storage metadata/);
+
+      // Path traversal attempt on IPFSNode must fail safely
+      await assert.rejects(() => ipfs2.cat('../../package'), /Invalid IPFS CID format/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   await t.test('12. Graceful Server Teardown', async () => {

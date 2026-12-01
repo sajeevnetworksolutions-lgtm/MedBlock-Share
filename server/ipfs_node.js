@@ -47,12 +47,26 @@ function toBase58(buffer) {
 
 class IPFSNode {
   constructor(storageDir) {
-    this.storageDir = storageDir || path.join(__dirname, '../data/ipfs_chunks');
+    this.storageDir = path.resolve(storageDir || path.join(__dirname, '../data/ipfs_chunks'));
     if (!fs.existsSync(this.storageDir)) {
       fs.mkdirSync(this.storageDir, { recursive: true });
     }
     this.pinnedCIDs = new Map();
     this.loadMetadataFromDisk();
+  }
+
+  /**
+   * Validates CID format and ensures resolved path remains strictly within storageDir.
+   */
+  _resolveSafePath(cid, suffix) {
+    if (typeof cid !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{16,80}$/.test(cid)) {
+      throw new Error(`Invalid IPFS CID format: ${String(cid)}`);
+    }
+    const target = path.resolve(this.storageDir, `${cid}${suffix}`);
+    if (!target.startsWith(this.storageDir + path.sep)) {
+      throw new Error(`Path traversal rejected for CID: ${cid}`);
+    }
+    return target;
   }
 
   /**
@@ -92,8 +106,8 @@ class IPFSNode {
    */
   async add(buffer, metadata = {}) {
     const cid = this.computeCID(buffer);
-    const dataPath = path.join(this.storageDir, `${cid}.dat`);
-    const metaPath = path.join(this.storageDir, `${cid}.meta.json`);
+    const dataPath = this._resolveSafePath(cid, '.dat');
+    const metaPath = this._resolveSafePath(cid, '.meta.json');
 
     fs.writeFileSync(dataPath, buffer);
 
@@ -114,7 +128,7 @@ class IPFSNode {
    * Retrieves content by CID with multihash integrity verification
    */
   async cat(cid) {
-    const dataPath = path.join(this.storageDir, `${cid}.dat`);
+    const dataPath = this._resolveSafePath(cid, '.dat');
     if (!fs.existsSync(dataPath)) {
       throw new Error(`IPFS CID not found: ${cid}`);
     }
@@ -131,28 +145,26 @@ class IPFSNode {
    * Retrieves persisted metadata for CID
    */
   getMetadata(cid) {
-    if (this.pinnedCIDs.has(cid)) {
-      return this.pinnedCIDs.get(cid).metadata || {};
+    const metaPath = this._resolveSafePath(cid, '.meta.json');
+    if (!fs.existsSync(metaPath)) {
+      this.pinnedCIDs.delete(cid);
+      throw new Error(`Missing storage metadata for CID: ${cid}`);
     }
-    const metaPath = path.join(this.storageDir, `${cid}.meta.json`);
-    if (fs.existsSync(metaPath)) {
-      try {
-        const raw = fs.readFileSync(metaPath, 'utf8');
-        const record = JSON.parse(raw);
-        this.pinnedCIDs.set(cid, record);
-        return record.metadata || {};
-      } catch (e) {
-        throw new Error(`Corrupted storage metadata for CID: ${cid}`);
-      }
+    try {
+      const raw = fs.readFileSync(metaPath, 'utf8');
+      const record = JSON.parse(raw);
+      this.pinnedCIDs.set(cid, record);
+      return record.metadata || {};
+    } catch (e) {
+      throw new Error(`Corrupted storage metadata for CID: ${cid}`);
     }
-    throw new Error(`Missing storage metadata for CID: ${cid}`);
   }
 
   /**
    * Check if CID is pinned
    */
   isPinned(cid) {
-    const dataPath = path.join(this.storageDir, `${cid}.dat`);
+    const dataPath = this._resolveSafePath(cid, '.dat');
     return fs.existsSync(dataPath);
   }
 }
