@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim
+FROM node:22-bookworm-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates \
@@ -8,8 +8,11 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY package*.json ./
-RUN npm ci
+# Resolve Linux-native optional bindings cleanly inside the container (fixes npm/cli#4828
+# when host package-lock.json was generated on Windows for @nomicfoundation/edr).
+COPY package.json ./
+RUN npm install --no-audit --no-fund \
+    && node -e "require('@nomicfoundation/edr')"
 
 COPY . .
 RUN npx hardhat compile

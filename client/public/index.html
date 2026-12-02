@@ -904,7 +904,45 @@
     let rtcDoctorStream = null;
     let rtcPendingCandidatesForDoctor = [];
     let rtcPendingCandidatesForPatient = [];
+    let rtcStatsIntervals = [];
     const pendingOffersByCall = new Map();
+
+    function stopWebRTCStatsMonitors() {
+      rtcStatsIntervals.forEach(id => clearInterval(id));
+      rtcStatsIntervals = [];
+    }
+
+    function startWebRTCStatsMonitor(peer, badgeId) {
+      if (!peer || typeof peer.getStats !== 'function') return;
+      const timer = setInterval(async () => {
+        if (!peer || peer.connectionState === 'closed') {
+          clearInterval(timer);
+          return;
+        }
+        try {
+          const stats = await peer.getStats();
+          let rxBytes = 0;
+          let txBytes = 0;
+          let framesDecoded = 0;
+          let framesEncoded = 0;
+          stats.forEach(report => {
+            if (report.type === 'inbound-rtp') {
+              rxBytes += Number(report.bytesReceived || 0);
+              if (report.kind === 'video') framesDecoded += Number(report.framesDecoded || 0);
+            } else if (report.type === 'outbound-rtp') {
+              txBytes += Number(report.bytesSent || 0);
+              if (report.kind === 'video') framesEncoded += Number(report.framesEncoded || 0);
+            }
+          });
+          if (rxBytes > 0 || txBytes > 0 || framesDecoded > 0 || framesEncoded > 0) {
+            const rxKb = (rxBytes / 1024).toFixed(1);
+            const txKb = (txBytes / 1024).toFixed(1);
+            setMediaBadge(badgeId, `Media: RTP TX ${txKb}KB/${framesEncoded}f · RX ${rxKb}KB/${framesDecoded}f`, framesDecoded > 0 || rxBytes > 0);
+          }
+        } catch (e) {}
+      }, 1500);
+      rtcStatsIntervals.push(timer);
+    }
 
     function setMediaBadge(elId, text, ok = false) {
       const el = document.getElementById(elId);
@@ -1333,6 +1371,7 @@
     // REAL WEBRTC SIGNALING (RTCPeerConnection + DataChannel)
     // --------------------------------------------------------
     function cleanupWebRTCPeers() {
+      stopWebRTCStatsMonitors();
       try { if (rtcPeerPatient) rtcPeerPatient.close(); } catch (e) {}
       try { if (rtcPeerDoctor) rtcPeerDoctor.close(); } catch (e) {}
       rtcPeerPatient = null;
@@ -1412,6 +1451,7 @@
           if (remoteVideo && ev.streams && ev.streams[0]) {
             remoteVideo.srcObject = ev.streams[0];
             remoteVideo.classList.remove('hidden');
+            remoteVideo.play().catch(() => {});
             if (holder) holder.classList.add('hidden');
           }
         };
@@ -1419,6 +1459,7 @@
         rtcLocalStream = await captureOptionalAVMedia('patient-media-status', 'patient-local-video', 'patient-local-video-label');
         if (rtcLocalStream) {
           rtcLocalStream.getTracks().forEach(tr => rtcPeerPatient.addTrack(tr, rtcLocalStream));
+          startWebRTCStatsMonitor(rtcPeerPatient, 'patient-media-status');
         }
 
         rtcPeerPatient.onicecandidate = async (ev) => {
@@ -1473,12 +1514,14 @@
           if (remoteVideo && ev.streams && ev.streams[0]) {
             remoteVideo.srcObject = ev.streams[0];
             remoteVideo.classList.remove('hidden');
+            remoteVideo.play().catch(() => {});
             if (holder) holder.classList.add('hidden');
           }
         };
         rtcDoctorStream = await captureOptionalAVMedia('doctor-media-status', 'doctor-local-video', 'doctor-local-video-label');
         if (rtcDoctorStream) {
           rtcDoctorStream.getTracks().forEach(tr => rtcPeerDoctor.addTrack(tr, rtcDoctorStream));
+          startWebRTCStatsMonitor(rtcPeerDoctor, 'doctor-media-status');
         }
         rtcPeerDoctor.onicecandidate = async (ev) => {
           if (ev.candidate && callId) {

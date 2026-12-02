@@ -4,17 +4,18 @@ services:
     container_name: medblock-ipfs
     ports:
       - "127.0.0.1:5001:5001"
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${IPFS_GATEWAY_PORT:-8081}:8080"
     volumes:
       - ipfs_data:/data/ipfs
     healthcheck:
-      test: ["CMD-SHELL", "ipfs version || exit 1"]
+      test: ["CMD-SHELL", "ipfs id >/dev/null 2>&1 || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 12
     restart: unless-stopped
 
   hardhat-node:
+    image: medblock-share-runtime:latest
     build: .
     container_name: medblock-hardhat-evm
     command: ["npx", "hardhat", "node", "--hostname", "0.0.0.0", "--port", "8545"]
@@ -28,6 +29,7 @@ services:
     restart: unless-stopped
 
   medblock-app:
+    image: medblock-share-runtime:latest
     build: .
     container_name: medblock-share-server
     depends_on:
@@ -36,11 +38,13 @@ services:
       hardhat-node:
         condition: service_healthy
     environment:
+      HOST: "0.0.0.0"
       PORT: "4000"
       RPC_URL: "http://hardhat-node:8545"
       IPFS_API_URL: "http://ipfs:5001"
       AUTO_DEPLOY_CONTRACT: "true"
       STRICT_INFRASTRUCTURE: "true"
+      ALLOW_CONTAINER_DEMO_SESSION: "true"
       MEDBLOCK_DATA_DIR: "/app/data"
       PYTHON_BIN: "python3"
     volumes:

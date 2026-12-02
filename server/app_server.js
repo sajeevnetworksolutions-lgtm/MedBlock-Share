@@ -561,7 +561,10 @@ const server = http.createServer(async (req, res) => {
       return sendJSON(res, 403, { error: "Forbidden: demo session bootstrap is disabled outside local simulation testbed" }, req);
     }
     const remote = req.socket.remoteAddress || '';
-    if (!TRUSTED_PROXIES.has(remote)) {
+    const isDockerBridgeClient = process.env.ALLOW_CONTAINER_DEMO_SESSION === 'true' &&
+      /^(::ffff:)?(172\.(1[6-9]|2\d|3[01])|192\.168\.65)\.\d+\.\d+$/.test(remote) &&
+      /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host || '');
+    if (!TRUSTED_PROXIES.has(remote) && !isDockerBridgeClient) {
       return sendJSON(res, 403, { error: "Forbidden: demo session bootstrap is restricted to local loopback clients" }, req);
     }
     const body = await parseBody(req);
@@ -1793,7 +1796,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-async function startServer(port = PORT, host = '127.0.0.1') {
+async function startServer(port = PORT, host = process.env.HOST || '127.0.0.1') {
   await ipfs.initConnection();
   await ensureDemoRecordSeeded();
   await blockchain.connectContract();
