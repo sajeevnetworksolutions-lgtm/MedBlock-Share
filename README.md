@@ -2,9 +2,9 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![Solidity](https://img.shields.io/badge/Solidity-0.8.24-363636.svg)](https://soliditylang.org/)
-[![Node.js](https://img.shields.io/badge/Node.js-v24.13.1-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-v22%20%7C%20v24-green.svg)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
-[![Hardhat](https://img.shields.io/badge/Hardhat-2.22.18-yellow.svg)](https://hardhat.org/)
+[![Hardhat](https://img.shields.io/badge/Hardhat-2.30.0-yellow.svg)](https://hardhat.org/)
 [![Tests](https://img.shields.io/badge/Tests-54%20Automated%20Tests%20Passed-brightgreen.svg)]()
 
 > **Academic Research & Engineering Implementation**  
@@ -80,7 +80,7 @@ flowchart TD
 ## 3. Mathematical Formulation & Cryptographic Properties
 
 ### 3.1 BBS98 Proxy Re-Encryption Formulation (Section 6.1)
-Defined over cyclic prime-order subgroup $G_q \subset \mathbb{Z}_p^*$, where $p = 2q + 1$ (2048-bit safe prime) and $g = 4 = 2^2 \pmod p$:
+Defined over cyclic prime-order subgroup $G_q \subset \mathbb{Z}_p^*$, where $p = 2q + 1$ (257-bit safe prime in the prototype implementation in `bbs98_pre.py` / `bbs98.js`; 2048-bit+ recommended for production) and $g = 4 = 2^2 \pmod p$:
 - **Subgroup Verification:** $\forall y \in G_q, \; y^q \equiv 1 \pmod p$ and $1 < y < p$.
 - **Key Generation:** $sk \xleftarrow{\$} \mathbb{Z}_q^*$, $pk = g^{sk} \pmod p$.
 - **Encryption:** Ephemeral $r \xleftarrow{\$} \mathbb{Z}_q^*$, $c_1 = pk_A^r \pmod p$, $c_2 = m \cdot g^r \pmod p$.
@@ -108,7 +108,7 @@ In EVM, executing `revert()` rolls back all logs within the transaction frame. `
    }
    ```
 2. **Sentinel Forensic Reporting (`reportTamperAttempt`):** Watchdog daemons report transactions that fail at the EVM gas or call-stack level before entering application code.
-3. **Verified Gas Bound:** Measured at **28,825 gas** on Cancun EVM ($\le 42,500$ gas limit).
+3. **Verified Gas Bound:** `emitTamperAlert` asserted at **30,652 gas** on Hardhat EVM (`test/medblock.test.js`, $\le 42,500$ gas limit); simulated engine estimate **28,825 gas**.
 
 ---
 
@@ -183,9 +183,19 @@ MedBlock-Share/
 │   ├── RESEARCH_PAPER.md           # Full 12-section research paper manuscript
 │   ├── medblock_share_manuscript.tex # IEEE Transactions LaTeX manuscript
 │   └── PAPER_CORRECTIONS.md        # Itemized scientific audit corrections log
+├── FINAL_DELIVERY/                 # Final academic submission & viva delivery package
+│   ├── PROJECT_OVERVIEW.md         # Abstract, objectives, architecture, modules
+│   ├── DEMONSTRATION_GUIDE.md      # 15-20 minute live evaluation script
+│   ├── TEST_AND_VALIDATION_REPORT.md # Unit, EVM, Kubo, WebRTC & benchmark evidence
+│   ├── VIVA_QUESTIONS_AND_ANSWERS.md # 42 examiner Q&As grounded in codebase
+│   ├── LIMITATIONS_AND_FUTURE_WORK.md # Honest academic boundaries & roadmap
+│   ├── FINAL_STARTUP_GUIDE.md      # Reproducible Docker & native runbook
+│   └── screenshots/                # Genuine UI & WebRTC RTP visual evidence
 ├── AUDIT_RESULTS/
-│   └── FINAL_DELIVERY/             # Complete 8-document final audit delivery package
+│   └── FINAL_DELIVERY/             # Historical audit artifacts preserved intact
+├── .dockerignore                   # Docker build context exclusions
 ├── .env.example                    # Environment configuration template (RPC, IPFS, PORT)
+├── Dockerfile                      # Container build (node:22-bookworm-slim + Python 3.11)
 ├── docker-compose.yml              # Containerized Kubo IPFS + Hardhat EVM + App stack
 ├── hardhat.config.js               # Hardhat configuration (Solidity 0.8.24, viaIR: true)
 ├── package.json                    # Node.js dependencies & scripts
@@ -197,18 +207,18 @@ MedBlock-Share/
 ## 7. Setup & Test Execution Guide
 
 ### Prerequisites
-- Node.js v18+ or v24+
-- Python 3.10+ or 3.11+
-- Hardhat 2.22+
-- *(Optional)* Docker Desktop for running a live containerized Kubo IPFS daemon (`ipfs/kubo`)
+- Docker Desktop (`>= 4.x`, Docker Engine `29.x` Linux engine / WSL2) — recommended for full Kubo IPFS + Hardhat EVM stack
+- Node.js v22+ or v24+
+- Python 3.10+ or 3.11+ (`cryptography`, `sympy`)
+- Hardhat 2.30.0 (installed via `npm install`)
 
 ### Step 1: Install Dependencies & Configure Environment
 ```bash
 # Node.js dependencies
 npm install
 
-# Python dependencies
-pip install cryptography sympy fastapi uvicorn
+# Python cryptographic & benchmark dependencies
+pip install cryptography sympy
 
 # Optional: customize environment (copy template and edit RPC_URL / IPFS_API_URL)
 cp .env.example .env
@@ -254,10 +264,15 @@ start_server.bat
 npm run start:evm
 ```
 
-**Option B — With Live Containerized Kubo IPFS + Hardhat EVM (Docker Compose):**
+**Option B — Full Containerized Stack: Live Kubo IPFS (`ipfs/kubo:v0.29.0`) + Hardhat EVM + App Server (Docker Compose):**
 ```bash
-docker compose up -d
+# On Windows, ensure Docker Desktop Linux engine is running first:
+docker desktop start --timeout 90
+
+# Build and start ipfs (5001/8081), hardhat-node (8545), and medblock-app (4000):
+docker compose up -d --build
 ```
+*(Set `IPFS_GATEWAY_PORT=8081` or override in `.env` if host port `8080` is occupied; API & RPC endpoints bind to `127.0.0.1`.)*
 
 **Option C — Standalone Local Simulation Mode (No External EVM Node):**
 ```bash
@@ -272,7 +287,29 @@ Open **`http://localhost:4000`** in any WebRTC-compatible browser (Light Mode in
 
 ---
 
-## 8. Regulatory Analysis & Prototype Disclaimers
+## 8. REST API & Smart Contract Overview
+
+### Smart Contract (`contracts/MedBlockRegistry.sol`)
+- `registerRecord(recordId, ipfsCID, dataHash, recordType, c1, c2)` — Anchors encrypted record metadata & emits `RecordRegistered`.
+- `grantDoctorConsent(doctor, delegationHash, durationSeconds)` / `revokeDoctorConsent(doctor)` — Updates patient consent matrix without storing raw re-encryption keys on-chain.
+- `getRecord(recordId)` / `getDoctorConsent(patient, doctor)` / `getPatientRecords(patient)` — Role/consent-gated getters; `RecordIsQuarantined` blocks reads on frozen records.
+- `dispatchEmergencySOS(patient, doctor, telemetryCID, vitalsHash, acuteSeverity)` — Grants time-bounded emergency override & emits `EmergencySOSTriggered`.
+- `tamperProtectedUpdate(...)`, `emitTamperAlert(...)`, `reportTamperAttempt(...)` — Non-reverting tamper defense preserving record state & logging `UnauthorizedTamperAttempt`.
+- `quarantineRecord(recordId, reason)` — Owner- or sentinel-triggered permanent freeze (`isFrozen = true`) emitting `RecordQuarantined`.
+
+### Core Backend REST Endpoints (`server/app_server.js`)
+| Domain | Endpoints | Security & Function |
+| :--- | :--- | :--- |
+| **Health & Telemetry** | `GET /api/health`, `GET /api/events` | Runtime mode (`EVM_CONTRACT_CONNECTED` / `LOCAL_SIMULATION_TESTBED`), Kubo status, SSE stream |
+| **Authentication** | `GET /api/auth/nonce`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/demo-session` | EIP-191 nonce challenge/verify (2h Bearer token); demo bootstrap restricted to simulation loopback/bridge |
+| **Records & IPFS** | `POST /api/records/upload`, `POST /api/records/update`, `GET /api/records`, `GET /api/records/ciphertext`, `GET /api/records/verify` | Encrypted ciphertext pin/cat on Kubo or `.dat`/`.meta.json` fallback, integrity & pin verification |
+| **Consent & PRE** | `POST /api/consent/grant`, `POST /api/consent/revoke`, `GET /api/consent/status`, `GET /api/doctor/patients`, `POST /api/crypto/proxy-transform`, `POST /api/crypto/doctor-decrypt` | Patient-owned delegation & server-side atomic transform `C_A -> C_B` (raw keys never returned) |
+| **Emergency & WebRTC** | `POST /api/sos/trigger`, `POST /api/sos/accept`, `POST /api/sos/signal`, `POST /api/sos/precaution`, `POST /api/sos/terminate`, `POST /api/sos/revoke-emergency`, `GET /api/sos/calls` | Emergency SOS override, participant-scoped WebRTC SDP/ICE relay & precaution chat |
+| **Forensics & Benchmark** | `POST /api/tamper/simulate`, `POST /api/tamper/quarantine`, `GET /api/forensics/incidents`, `GET /api/benchmark`, `GET /api/benchmark/live`, `POST /api/benchmark/run` | Attack defense/quarantine, persistent incident feed, Python 10k/live benchmark runner |
+
+---
+
+## 9. Regulatory Analysis & Prototype Disclaimers
 
 - **GDPR Article 17 (Right to Erasure):** Addressed via **Cryptographic Erasure**. While multihash CIDs remain immutable on Ethereum, unpinning the ciphertext on IPFS and purging re-encryption keys renders the health record permanently irrecoverable.
 - **HIPAA Security Rule (45 CFR § 164.312):** Addressed through client-side authenticated encryption (AES-256-GCM), fine-grained cryptographic delegation, and immutable on-chain access auditing.
@@ -280,23 +317,23 @@ Open **`http://localhost:4000`** in any WebRTC-compatible browser (Light Mode in
 
 ---
 
-## 9. Research Paper & Documentation Deliverables
+## 10. Research Paper & Documentation Deliverables
 
-- 📄 **Research Paper (Markdown):** [docs/RESEARCH_PAPER.md](docs/RESEARCH_PAPER.md)
-- 📄 **Research Paper (IEEE LaTeX):** [docs/medblock_share_manuscript.tex](docs/medblock_share_manuscript.tex)
+- 📄 **Final Academic Submission Package:** [FINAL_DELIVERY/](FINAL_DELIVERY/)
+  - [PROJECT_OVERVIEW.md](FINAL_DELIVERY/PROJECT_OVERVIEW.md) — Abstract, objectives, architecture, implemented modules & research contribution
+  - [DEMONSTRATION_GUIDE.md](FINAL_DELIVERY/DEMONSTRATION_GUIDE.md) — 15–20 minute step-by-step live demonstration script
+  - [TEST_AND_VALIDATION_REPORT.md](FINAL_DELIVERY/TEST_AND_VALIDATION_REPORT.md) — Unit, Solidity EVM, cross-crypto, Kubo, Docker, WebRTC & 10k benchmark results
+  - [VIVA_QUESTIONS_AND_ANSWERS.md](FINAL_DELIVERY/VIVA_QUESTIONS_AND_ANSWERS.md) — 42 examiner viva questions grounded in the codebase
+  - [LIMITATIONS_AND_FUTURE_WORK.md](FINAL_DELIVERY/LIMITATIONS_AND_FUTURE_WORK.md) — Honest prototype boundaries & production roadmap
+  - [FINAL_STARTUP_GUIDE.md](FINAL_DELIVERY/FINAL_STARTUP_GUIDE.md) — Verified Docker & native commands
+  - [screenshots/](FINAL_DELIVERY/screenshots/) — Genuine Light-Mode application & WebRTC RTP screenshots
+- 📄 **Research Paper (Markdown):** [docs/RESEARCH_PAPER.md](docs/RESEARCH_PAPER.md) *(preserved unmodified)*
+- 📄 **Research Paper (IEEE LaTeX):** [docs/medblock_share_manuscript.tex](docs/medblock_share_manuscript.tex) *(preserved unmodified)*
 - 📄 **Scientific Corrections Audit:** [docs/PAPER_CORRECTIONS.md](docs/PAPER_CORRECTIONS.md)
-- 📦 **Final Delivery Package:** [AUDIT_RESULTS/FINAL_DELIVERY/](AUDIT_RESULTS/FINAL_DELIVERY/)
-  - `FINAL_PROJECT_REPORT.md`
-  - `IMPLEMENTATION_CHANGELOG.md`
-  - `TEST_RESULTS.md`
-  - `SECURITY_REVIEW.md`
-  - `BENCHMARK_RESULTS.md`
-  - `PAPER_CORRECTIONS.md`
-  - `APPLICATION_SETUP.md`
-  - `KNOWN_LIMITATIONS.md`
+- 📦 **Historical Audit Artifacts:** [AUDIT_RESULTS/FINAL_DELIVERY/](AUDIT_RESULTS/FINAL_DELIVERY/)
 
 ---
 
-## 10. License
+## 11. License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
