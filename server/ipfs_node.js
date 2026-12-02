@@ -209,7 +209,7 @@ class IPFSNode {
       } catch (e) {}
     }
 
-    if (this.isKuboConnected && this.ipfsApiUrl && (!metaRecord || metaRecord.backend === 'LIVE_KUBO_IPFS_HTTP_RPC')) {
+    if (this.isKuboConnected && this.ipfsApiUrl && (this.strict || !metaRecord || metaRecord.backend === 'LIVE_KUBO_IPFS_HTTP_RPC')) {
       const res = await fetch(`${this.ipfsApiUrl}/api/v0/cat?arg=${encodeURIComponent(cid)}`, {
         method: 'POST'
       });
@@ -218,14 +218,14 @@ class IPFSNode {
       }
       const ab = await res.arrayBuffer();
       const data = Buffer.from(ab);
-      if (cid.startsWith('Qm') && data.length < 262144) {
-        // Note: Kubo wraps files in UnixFS DAG-PB protobuf nodes, so exact single-block raw SHA256 differs from DAG-PB root hash
-        // Verify raw chunk byte length against persisted metadata if available
-        if (metaRecord && typeof metaRecord.size === 'number' && data.length !== metaRecord.size) {
-          throw new Error(`Kubo payload size mismatch for CID ${cid}: expected ${metaRecord.size}, got ${data.length}`);
-        }
+      if (metaRecord && typeof metaRecord.size === 'number' && data.length !== metaRecord.size) {
+        throw new Error(`Kubo payload size mismatch for CID ${cid}: expected ${metaRecord.size}, got ${data.length}`);
       }
       return data;
+    }
+
+    if (this.strict && this.ipfsApiUrl) {
+      throw new Error(`STRICT_INFRASTRUCTURE violation: Kubo IPFS retrieval failed or disabled for CID ${cid}`);
     }
 
     const dataPath = this._resolveSafePath(cid, '.dat');
@@ -239,6 +239,25 @@ class IPFSNode {
       throw new Error(`IPFS integrity verification failure: computed CID ${computedCID} does not match requested ${cid}`);
     }
     return data;
+  }
+
+  /**
+   * Verifies directly against Kubo IPFS RPC whether CID is pinned in Kubo.
+   */
+  async verifyKuboPin(cid) {
+    if (!this.isKuboConnected || !this.ipfsApiUrl) {
+      return false;
+    }
+    try {
+      const res = await fetch(`${this.ipfsApiUrl}/api/v0/pin/ls?arg=${encodeURIComponent(cid)}`, {
+        method: 'POST'
+      });
+      if (!res.ok) return false;
+      const body = await res.json();
+      return Boolean(body && body.Keys && body.Keys[cid]);
+    } catch (e) {
+      return false;
+    }
   }
 
   /**
@@ -261,13 +280,19 @@ class IPFSNode {
   }
 
   /**
-   * Check if CID is pinned
+   * Check if CID is pinned in the active storage backend
    */
   isPinned(cid) {
     const metaPath = this._resolveSafePath(cid, '.meta.json');
     const dataPath = this._resolveSafePath(cid, '.dat');
     if (this.isKuboConnected && fs.existsSync(metaPath)) {
-      return true;
+      try {
+        const rec = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+        if (rec && rec.backend === 'LIVE_KUBO_IPFS_HTTP_RPC') {
+          return true;
+        }
+      } catch (e) {}
+      return false;
     }
     return fs.existsSync(dataPath);
   }

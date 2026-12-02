@@ -7,38 +7,53 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - ipfs_data:/data/ipfs
+    healthcheck:
+      test: ["CMD-SHELL", "ipfs version || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: unless-stopped
 
   hardhat-node:
-    image: node:20-alpine
+    build: .
     container_name: medblock-hardhat-evm
-    working_dir: /app
-    volumes:
-      - .:/app
-    command: sh -c "npx hardhat node --hostname 0.0.0.0 --port 8545"
+    command: ["npx", "hardhat", "node", "--hostname", "0.0.0.0", "--port", "8545"]
     ports:
       - "127.0.0.1:8545:8545"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8545',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'eth_chainId',params:[]})}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
     restart: unless-stopped
 
   medblock-app:
-    image: node:20-alpine
+    build: .
     container_name: medblock-share-server
-    working_dir: /app
     depends_on:
-      - hardhat-node
-      - ipfs
-    volumes:
-      - .:/app
+      ipfs:
+        condition: service_healthy
+      hardhat-node:
+        condition: service_healthy
     environment:
       PORT: "4000"
       RPC_URL: "http://hardhat-node:8545"
       IPFS_API_URL: "http://ipfs:5001"
       AUTO_DEPLOY_CONTRACT: "true"
+      STRICT_INFRASTRUCTURE: "true"
       MEDBLOCK_DATA_DIR: "/app/data"
-    command: sh -c "sleep 4 && node server/app_server.js"
+      PYTHON_BIN: "python3"
+    volumes:
+      - medblock_data:/app/data
     ports:
       - "127.0.0.1:4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
     restart: unless-stopped
 
 volumes:
   ipfs_data:
+  medblock_data:

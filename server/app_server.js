@@ -675,8 +675,9 @@ const server = http.createServer(async (req, res) => {
     const outPath = path.join(DATA_DIR, 'live_benchmark_results.json');
 
     try {
+      const pythonBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
       await new Promise((resolve, reject) => {
-        const proc = spawn('python', [scriptPath, '--samples', String(samples), '--out', outPath], {
+        const proc = spawn(pythonBin, [scriptPath, '--samples', String(samples), '--out', outPath], {
           cwd: path.join(__dirname, '..'),
           stdio: ['ignore', 'pipe', 'pipe']
         });
@@ -771,7 +772,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     const checks = {
+      storageBackend: ipfs.storageBackend,
       storageReachable: false,
+      kuboPinned: ipfs.isKuboConnected ? false : null,
       cidIntegrity: false,
       metadataValid: false,
       hashMatch: false,
@@ -783,10 +786,11 @@ const server = http.createServer(async (req, res) => {
     try {
       const encryptedBytes = await ipfs.cat(record.ipfsCID);
       checks.storageReachable = true;
-      if (!ipfs.isKuboConnected) {
-        checks.cidIntegrity = ipfs.computeCID(encryptedBytes) === record.ipfsCID;
+      if (ipfs.isKuboConnected) {
+        checks.kuboPinned = await ipfs.verifyKuboPin(record.ipfsCID);
+        checks.cidIntegrity = checks.kuboPinned;
       } else {
-        checks.cidIntegrity = true;
+        checks.cidIntegrity = ipfs.computeCID(encryptedBytes) === record.ipfsCID;
       }
       const meta = ipfs.getMetadata(record.ipfsCID);
       checks.metadataValid = Boolean(meta && meta.iv && meta.tag);

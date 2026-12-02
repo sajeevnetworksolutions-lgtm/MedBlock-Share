@@ -248,9 +248,14 @@
             <span class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></span>
             <h3 class="font-bold text-slate-900 text-base">WebRTC Tele-Triage Room (<span id="webrtc-call-id" class="font-mono text-cyan-700">CALL-9014</span>)</h3>
           </div>
-          <span id="patient-webrtc-state-badge" class="text-xs bg-cyan-50 text-cyan-800 border border-cyan-200 px-3 py-1 rounded-full font-medium">
-            WebRTC Signaling Active (Offer/Answer/ICE Exchange)
-          </span>
+          <div id="patient-webrtc-badges" class="flex flex-wrap items-center gap-2">
+            <span id="patient-webrtc-state-badge" class="text-xs bg-cyan-50 text-cyan-800 border border-cyan-200 px-3 py-1 rounded-full font-medium">
+              Signaling: Waiting
+            </span>
+            <span id="patient-media-status" class="text-xs bg-slate-100 text-slate-700 border border-slate-300 px-3 py-1 rounded-full font-mono">
+              Media: Checking Camera/Mic...
+            </span>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
@@ -368,7 +373,7 @@
             </div>
             <h3 class="text-xl font-black text-slate-900 mt-1">Acute Telemetry &amp; Emergency Response Console</h3>
             <p class="text-xs text-slate-600">
-              Vitals: HR <span class="text-red-600 font-bold">138 bpm</span> · BP <span class="text-orange-600 font-bold">184/112</span> · SpO2 <span class="text-amber-600 font-bold">89%</span> · Dispatch Latency: <span id="doctor-sos-latency" class="text-emerald-600 font-bold font-mono">-- ms</span>
+              Vitals: <span id="doctor-radar-vitals">HR <span class="text-red-600 font-bold">138 bpm</span> · BP <span class="text-orange-600 font-bold">184/112</span> · SpO2 <span class="text-amber-600 font-bold">89%</span></span> · Dispatch Latency: <span id="doctor-sos-latency" class="text-emerald-600 font-bold font-mono">-- ms</span>
             </p>
           </div>
         </div>
@@ -397,18 +402,26 @@
               <i data-lucide="activity" class="w-5 h-5 text-red-600"></i>
               <h3 class="font-bold text-slate-900 text-sm">Real-Time Clinical Telemetry &amp; WebRTC Clinician Console</h3>
             </div>
-            <span id="doctor-webrtc-badge" class="text-xs bg-slate-100 border border-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">Signaling: Standby</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span id="doctor-webrtc-badge" class="text-xs bg-slate-100 border border-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">Signaling: Standby</span>
+              <span id="doctor-media-status" class="text-xs bg-slate-100 border border-slate-200 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">Media: Standby</span>
+            </div>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div class="aspect-video bg-slate-100 rounded-xl border border-slate-200 relative overflow-hidden flex items-center justify-center">
-              <div class="text-center p-4">
+              <video id="doctor-remote-video" autoplay playsinline class="hidden w-full h-full object-cover"></video>
+              <div id="doctor-video-placeholder" class="text-center p-4">
                 <i data-lucide="activity" class="w-10 h-10 text-red-600 mx-auto mb-2 animate-pulse"></i>
-                <p class="text-xs font-semibold text-slate-900">Patient Live Signaling Feed</p>
+                <p class="text-xs font-semibold text-slate-900">Patient Live Telemetry &amp; WebRTC Endpoint</p>
                 <p id="doctor-rtc-status-text" class="text-[11px] text-slate-500 font-mono mt-1">WebRTC Peer B Ready</p>
               </div>
               <div class="absolute top-2.5 left-2.5 bg-red-100 border border-red-300 text-red-700 px-2 py-0.5 rounded text-[10px] font-bold">
                 TELE-TRIAGE CHANNEL
+              </div>
+              <div class="absolute bottom-2.5 right-2.5 w-24 h-16 bg-white rounded-lg border border-slate-300 shadow-sm flex items-center justify-center text-[9px] text-slate-600 font-medium overflow-hidden">
+                <video id="doctor-local-video" autoplay muted playsinline class="hidden w-full h-full object-cover"></video>
+                <span id="doctor-local-video-label">Doctor (Self)</span>
               </div>
             </div>
 
@@ -604,7 +617,7 @@
       <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-slate-900">Reproducible Cryptographic &amp; Tele-Triage Benchmark Engine</h2>
-          <p class="text-xs text-slate-600">Reference JSON (`benchmark/mimic3_results.json`) + Live On-Demand Python Execution (`benchmark/mimic3_benchmark.py`).</p>
+          <p class="text-xs text-slate-600">Reference JSON (<span class="font-mono text-cyan-700">benchmark/mimic3_results.json</span>) + Live On-Demand Python Execution (<span class="font-mono text-cyan-700">benchmark/mimic3_benchmark.py</span>).</p>
         </div>
         <div class="flex items-center space-x-2">
           <button id="run-benchmark-btn" type="button" onclick="runLiveBenchmark()" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold shadow-sm flex items-center space-x-1.5 transition">
@@ -884,12 +897,23 @@
       doctor: { sk: null, pk: null }
     };
 
-    // Dual Peer WebRTC signaling state for interactive testbed + multi-tab browsers
+    // Dual Peer WebRTC signaling + optional A/V media state for single- or multi-browser peers
     let rtcPeerPatient = null;
     let rtcPeerDoctor = null;
     let rtcLocalStream = null;
+    let rtcDoctorStream = null;
     let rtcPendingCandidatesForDoctor = [];
     let rtcPendingCandidatesForPatient = [];
+    const pendingOffersByCall = new Map();
+
+    function setMediaBadge(elId, text, ok = false) {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      el.textContent = text;
+      el.className = ok
+        ? 'text-xs bg-emerald-50 text-emerald-800 border border-emerald-300 px-2.5 py-0.5 rounded-full font-mono'
+        : 'text-xs bg-amber-50 text-amber-800 border border-amber-300 px-2.5 py-0.5 rounded-full font-mono';
+    }
 
     function escapeHTML(str) {
       if (str === null || str === undefined) return '';
@@ -1319,12 +1343,54 @@
         rtcLocalStream.getTracks().forEach(t => t.stop());
         rtcLocalStream = null;
       }
+      if (rtcDoctorStream) {
+        rtcDoctorStream.getTracks().forEach(t => t.stop());
+        rtcDoctorStream = null;
+      }
+      ['patient-remote-video', 'patient-local-video', 'doctor-remote-video', 'doctor-local-video'].forEach(id => {
+        const v = document.getElementById(id);
+        if (v) {
+          v.srcObject = null;
+          v.classList.add('hidden');
+        }
+      });
+      const pHolder = document.getElementById('patient-video-placeholder');
+      const dHolder = document.getElementById('doctor-video-placeholder');
+      if (pHolder) pHolder.classList.remove('hidden');
+      if (dHolder) dHolder.classList.remove('hidden');
       const pStatus = document.getElementById('patient-rtc-status-text');
       const dStatus = document.getElementById('doctor-rtc-status-text');
       const dBadge = document.getElementById('doctor-webrtc-badge');
+      const pBadge = document.getElementById('patient-webrtc-state-badge');
       if (pStatus) pStatus.textContent = 'RTCPeerConnection: Closed';
       if (dStatus) dStatus.textContent = 'RTCPeerConnection: Closed';
       if (dBadge) dBadge.textContent = 'Signaling: Standby';
+      if (pBadge) pBadge.textContent = 'Signaling: Waiting';
+      setMediaBadge('patient-media-status', 'Media: Stopped', false);
+      setMediaBadge('doctor-media-status', 'Media: Stopped', false);
+    }
+
+    async function captureOptionalAVMedia(badgeId, videoElId, labelElId) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setMediaBadge(badgeId, 'Media: Unavailable (No mediaDevices API; Signaling Only)', false);
+        return null;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+        const tracks = stream.getTracks().map(t => t.kind).join('+');
+        setMediaBadge(badgeId, `Media: Live A/V (${tracks})`, true);
+        const vEl = document.getElementById(videoElId);
+        const lEl = document.getElementById(labelElId);
+        if (vEl) {
+          vEl.srcObject = stream;
+          vEl.classList.remove('hidden');
+        }
+        if (lEl) lEl.classList.add('hidden');
+        return stream;
+      } catch (err) {
+        setMediaBadge(badgeId, `Media: No A/V Hardware/Permission (${err.name || 'Denied'}; Signaling Only)`, false);
+        return null;
+      }
     }
 
     async function initiatePatientWebRTCOffer(callId) {
@@ -1335,15 +1401,24 @@
         const dc = rtcPeerPatient.createDataChannel('medblock-triage');
         dc.onopen = () => {
           const st = document.getElementById('patient-rtc-status-text');
+          const pBadge = document.getElementById('patient-webrtc-state-badge');
           if (st) st.textContent = 'RTCPeerConnection: Connected (DTLS DataChannel Open)';
+          if (pBadge) pBadge.textContent = 'Signaling: CALL_CONNECTED_LIVE';
         };
 
-        // Try optional media capture if permissions & hardware exist; continue cleanly in signaling/DataChannel mode otherwise
-        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-          try {
-            rtcLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-            rtcLocalStream.getTracks().forEach(tr => rtcPeerPatient.addTrack(tr, rtcLocalStream));
-          } catch (mediaErr) {}
+        rtcPeerPatient.ontrack = (ev) => {
+          const remoteVideo = document.getElementById('patient-remote-video');
+          const holder = document.getElementById('patient-video-placeholder');
+          if (remoteVideo && ev.streams && ev.streams[0]) {
+            remoteVideo.srcObject = ev.streams[0];
+            remoteVideo.classList.remove('hidden');
+            if (holder) holder.classList.add('hidden');
+          }
+        };
+
+        rtcLocalStream = await captureOptionalAVMedia('patient-media-status', 'patient-local-video', 'patient-local-video-label');
+        if (rtcLocalStream) {
+          rtcLocalStream.getTracks().forEach(tr => rtcPeerPatient.addTrack(tr, rtcLocalStream));
         }
 
         rtcPeerPatient.onicecandidate = async (ev) => {
@@ -1365,6 +1440,8 @@
 
         const offer = await rtcPeerPatient.createOffer();
         await rtcPeerPatient.setLocalDescription(offer);
+        const pBadge = document.getElementById('patient-webrtc-state-badge');
+        if (pBadge) pBadge.textContent = 'Signaling: SDP Offer Sent';
 
         await fetch('/api/sos/signal', {
           method: 'POST',
@@ -1377,7 +1454,8 @@
     }
 
     async function answerDoctorWebRTCSession(callId, sdpOffer) {
-      if (typeof RTCPeerConnection === 'undefined' || !sdpOffer) return;
+      const offerToUse = sdpOffer || pendingOffersByCall.get(callId);
+      if (typeof RTCPeerConnection === 'undefined' || !offerToUse) return;
       try {
         if (rtcPeerDoctor) rtcPeerDoctor.close();
         rtcPeerDoctor = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
@@ -1389,6 +1467,19 @@
             if (badge) badge.textContent = 'Signaling: CALL_CONNECTED_LIVE';
           };
         };
+        rtcPeerDoctor.ontrack = (ev) => {
+          const remoteVideo = document.getElementById('doctor-remote-video');
+          const holder = document.getElementById('doctor-video-placeholder');
+          if (remoteVideo && ev.streams && ev.streams[0]) {
+            remoteVideo.srcObject = ev.streams[0];
+            remoteVideo.classList.remove('hidden');
+            if (holder) holder.classList.add('hidden');
+          }
+        };
+        rtcDoctorStream = await captureOptionalAVMedia('doctor-media-status', 'doctor-local-video', 'doctor-local-video-label');
+        if (rtcDoctorStream) {
+          rtcDoctorStream.getTracks().forEach(tr => rtcPeerDoctor.addTrack(tr, rtcDoctorStream));
+        }
         rtcPeerDoctor.onicecandidate = async (ev) => {
           if (ev.candidate && callId) {
             await fetch('/api/sos/signal', {
@@ -1398,7 +1489,15 @@
             }).catch(() => {});
           }
         };
-        await rtcPeerDoctor.setRemoteDescription(new RTCSessionDescription(sdpOffer));
+        rtcPeerDoctor.onconnectionstatechange = () => {
+          const st = document.getElementById('doctor-rtc-status-text');
+          const badge = document.getElementById('doctor-webrtc-badge');
+          if (st && rtcPeerDoctor) st.textContent = `RTCPeerConnection State: ${rtcPeerDoctor.connectionState}`;
+          if (badge && rtcPeerDoctor && rtcPeerDoctor.connectionState === 'connected') {
+            badge.textContent = 'Signaling: P2P Connected';
+          }
+        };
+        await rtcPeerDoctor.setRemoteDescription(new RTCSessionDescription(offerToUse));
         for (const c of rtcPendingCandidatesForDoctor) {
           await rtcPeerDoctor.addIceCandidate(new RTCIceCandidate(c)).catch(() => {});
         }
@@ -1406,6 +1505,8 @@
 
         const answer = await rtcPeerDoctor.createAnswer();
         await rtcPeerDoctor.setLocalDescription(answer);
+        const badge = document.getElementById('doctor-webrtc-badge');
+        if (badge) badge.textContent = 'Signaling: SDP Answer Sent';
 
         await fetch('/api/sos/signal', {
           method: 'POST',
@@ -1419,7 +1520,11 @@
 
     async function handleIncomingWebRTCSignal(data) {
       if (!data) return;
-      if (data.type === 'answer' && rtcPeerPatient && data.sdp) {
+      if (data.type === 'offer' && data.callId && data.sdp) {
+        pendingOffersByCall.set(data.callId, data.sdp);
+        const badge = document.getElementById('doctor-webrtc-badge');
+        if (badge) badge.textContent = `Signaling: SDP Offer Ready (${data.callId})`;
+      } else if (data.type === 'answer' && rtcPeerPatient && data.sdp) {
         try {
           await rtcPeerPatient.setRemoteDescription(new RTCSessionDescription(data.sdp));
           for (const c of rtcPendingCandidatesForPatient) {
@@ -1611,6 +1716,12 @@
             if (document.getElementById('webrtc-call-id')) {
               document.getElementById('webrtc-call-id').textContent = latest.callId;
             }
+            if (latest.sdpOffer) pendingOffersByCall.set(latest.callId, latest.sdpOffer);
+          }
+          const vitalsEl = document.getElementById('doctor-radar-vitals');
+          if (vitalsEl && latest.telemetry) {
+            const t = latest.telemetry;
+            vitalsEl.innerHTML = `HR <span class="text-red-600 font-bold">${escapeHTML(t.heartRate || '--')} bpm</span> · BP <span class="text-orange-600 font-bold">${escapeHTML(t.bloodPressure || '--')}</span> · SpO2 <span class="text-amber-600 font-bold">${escapeHTML(t.spo2 || '--')}%</span>`;
           }
           if (meta) meta.textContent = `${latest.callId} · Patient ${shortAddr(latest.patient)} · ${latest.status}`;
           if (lat && Number.isFinite(latest.signalingLatencyMs)) {

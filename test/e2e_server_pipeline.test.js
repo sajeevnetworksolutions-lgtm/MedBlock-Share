@@ -1217,6 +1217,15 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
         res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
         return res.end(payload);
       }
+      if (reqUrl.pathname === '/api/v0/pin/ls') {
+        const cid = reqUrl.searchParams.get('arg');
+        if (!store.has(cid)) {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ Message: 'not pinned' }));
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ Keys: { [cid]: { Type: 'recursive' } } }));
+      }
       res.writeHead(404);
       res.end();
     });
@@ -1239,6 +1248,7 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
       assert.equal(addRes.backend, 'LIVE_KUBO_IPFS_HTTP_RPC');
       const catBuf = await kuboClient.cat(addRes.cid);
       assert.equal(catBuf.toString('utf8'), 'KUBO_HTTP_RPC_ENCRYPTED_CHUNK_DATA');
+      assert.equal(await kuboClient.verifyKuboPin(addRes.cid), true);
 
       // Strict unreachable failure check
       const badClient = new IPFSNode({
