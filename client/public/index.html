@@ -925,19 +925,27 @@
           let txBytes = 0;
           let framesDecoded = 0;
           let framesEncoded = 0;
+          let audioRxPackets = 0;
+          let audioTxPackets = 0;
           stats.forEach(report => {
             if (report.type === 'inbound-rtp') {
               rxBytes += Number(report.bytesReceived || 0);
               if (report.kind === 'video') framesDecoded += Number(report.framesDecoded || 0);
+              if (report.kind === 'audio') audioRxPackets += Number(report.packetsReceived || 0);
             } else if (report.type === 'outbound-rtp') {
               txBytes += Number(report.bytesSent || 0);
               if (report.kind === 'video') framesEncoded += Number(report.framesEncoded || 0);
+              if (report.kind === 'audio') audioTxPackets += Number(report.packetsSent || 0);
             }
           });
-          if (rxBytes > 0 || txBytes > 0 || framesDecoded > 0 || framesEncoded > 0) {
+          if (rxBytes > 0 || txBytes > 0 || framesDecoded > 0 || framesEncoded > 0 || audioRxPackets > 0) {
             const rxKb = (rxBytes / 1024).toFixed(1);
             const txKb = (txBytes / 1024).toFixed(1);
-            setMediaBadge(badgeId, `Media: RTP TX ${txKb}KB/${framesEncoded}f · RX ${rxKb}KB/${framesDecoded}f`, framesDecoded > 0 || rxBytes > 0);
+            setMediaBadge(
+              badgeId,
+              `Media: RTP V:${framesEncoded}tx/${framesDecoded}rx f · A:${audioTxPackets}tx/${audioRxPackets}rx p · RX ${rxKb}KB (TX ${txKb}KB)`,
+              framesDecoded > 0 && audioRxPackets > 0
+            );
           }
         } catch (e) {}
       }, 1500);
