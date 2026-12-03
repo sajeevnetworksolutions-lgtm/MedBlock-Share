@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="MedBlock-Share Logo">
+  <defs>
+    <linearGradient id="mbShieldGrad" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0891b2"/>
+      <stop offset="55%" stop-color="#0d9488"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+    <linearGradient id="mbHexStroke" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Blockchain Hexagon Frame -->
+  <polygon points="32,4 56,18 56,46 32,60 8,46 8,18" fill="#f0fdfa" stroke="url(#mbHexStroke)" stroke-width="2.75" stroke-linejoin="round"/>
+
+  <!-- Interlocking Chain Nodes -->
+  <circle cx="32" cy="4" r="2.8" fill="#0891b2"/>
+  <circle cx="56" cy="18" r="2.8" fill="#0d9488"/>
+  <circle cx="56" cy="46" r="2.8" fill="#0f766e"/>
+  <circle cx="32" cy="60" r="2.8" fill="#0f766e"/>
+  <circle cx="8" cy="46" r="2.8" fill="#0d9488"/>
+  <circle cx="8" cy="18" r="2.8" fill="#0891b2"/>
+
+  <!-- Security Shield Core -->
+  <path d="M32 13L47 19.5V31.2C47 41.1 40.6 49.4 32 52.5C23.4 49.4 17 41.1 17 31.2V19.5L32 13Z" fill="url(#mbShieldGrad)"/>
+  <path d="M32 15.8L44.2 21V31.1C44.2 39.4 38.9 46.5 32 49.3C25.1 46.5 19.8 39.4 19.8 31.1V21L32 15.8Z" stroke="#ccfbf1" stroke-opacity="0.45" stroke-width="1.1"/>
+
+  <!-- Medical Plus Emblem -->
+  <rect x="29.2" y="23" width="5.6" height="17" rx="1.6" fill="#ffffff"/>
+  <rect x="23.5" y="28.7" width="17" height="5.6" rx="1.6" fill="#ffffff"/>
+</svg>

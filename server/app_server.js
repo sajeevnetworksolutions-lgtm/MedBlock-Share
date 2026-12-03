@@ -201,9 +201,43 @@ if (isSimulationEnvironment()) {
   });
 }
 
-// Persistent User Authentication & Profile Registry
+// Persistent User Authentication, Salted Scrypt Credentials & Profile Registry
 const USER_PROFILES_FILE = PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'user_profiles.json') : null;
+const USER_CREDENTIALS_FILE = PERSIST_RUNTIME_STATE ? path.join(DATA_DIR, 'user_credentials.json') : null;
 const userProfiles = new Map();
+const userCredentials = new Map(); // normalized username/email -> { username, passwordSalt, passwordHash, address, role, failedAttempts, lockedUntil }
+
+function hashPasswordScrypt(password, saltHex = crypto.randomBytes(16).toString('hex')) {
+  const derived = crypto.scryptSync(String(password), saltHex, 64).toString('hex');
+  return { salt: saltHex, hash: derived };
+}
+
+function verifyPasswordScrypt(password, saltHex, expectedHashHex) {
+  if (!saltHex || !expectedHashHex) return false;
+  const candidate = crypto.scryptSync(String(password), saltHex, 64);
+  const expected = Buffer.from(expectedHashHex, 'hex');
+  if (candidate.length !== expected.length) return false;
+  return crypto.timingSafeEqual(candidate, expected);
+}
+
+function saveUserCredentials() {
+  if (!USER_CREDENTIALS_FILE) return;
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = USER_CREDENTIALS_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(Array.from(userCredentials.entries()), null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmp, USER_CREDENTIALS_FILE);
+  } catch (e) {}
+}
+
+if (USER_CREDENTIALS_FILE && fs.existsSync(USER_CREDENTIALS_FILE)) {
+  try {
+    const loadedCreds = JSON.parse(fs.readFileSync(USER_CREDENTIALS_FILE, 'utf8'));
+    if (Array.isArray(loadedCreds)) {
+      for (const [k, v] of loadedCreds) userCredentials.set(k.toLowerCase(), v);
+    }
+  } catch (e) {}
+}
 
 function saveUserProfiles() {
   if (!USER_PROFILES_FILE) return;
@@ -245,6 +279,37 @@ if (!userProfiles.has(blockchain.accounts.doctor.toLowerCase())) {
   });
 }
 saveUserProfiles();
+
+// Seed simulation-only credential accounts for Alice & Dr. Bob when running in testbed mode
+if (isSimulationEnvironment()) {
+  if (!userCredentials.has('alice@medblock.local')) {
+    const alicePass = hashPasswordScrypt(process.env.MEDBLOCK_ALICE_PASSCODE || 'MedBlock#Alice2026');
+    userCredentials.set('alice@medblock.local', {
+      username: 'alice@medblock.local',
+      passwordSalt: alicePass.salt,
+      passwordHash: alicePass.hash,
+      address: blockchain.accounts.patient.toLowerCase(),
+      role: 'patient',
+      isDemoCredential: true,
+      failedAttempts: 0,
+      lockedUntil: 0
+    });
+  }
+  if (!userCredentials.has('bob@medblock.local')) {
+    const bobPass = hashPasswordScrypt(process.env.MEDBLOCK_BOB_PASSCODE || 'MedBlock#Bob2026');
+    userCredentials.set('bob@medblock.local', {
+      username: 'bob@medblock.local',
+      passwordSalt: bobPass.salt,
+      passwordHash: bobPass.hash,
+      address: blockchain.accounts.doctor.toLowerCase(),
+      role: 'doctor',
+      isDemoCredential: true,
+      failedAttempts: 0,
+      lockedUntil: 0
+    });
+  }
+  saveUserCredentials();
+}
 
 const TRUSTED_PROXIES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
@@ -354,7 +419,10 @@ function sendJSON(res, statusCode, data, req = null) {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY'
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'geolocation=(), payment=()',
+    'Cache-Control': 'no-store'
   });
   res.end(JSON.stringify(data));
 }
@@ -639,6 +707,152 @@ const server = http.createServer(async (req, res) => {
     userProfiles.set(cleanAddr, profile);
     saveUserProfiles();
     return sendJSON(res, 200, { success: true, profile }, req);
+  }
+
+  // 2b. Username/Password Credential Registration (Salted scrypt + Role-Bound Wallet)
+  if (pathname === '/api/auth/credentials/register' && method === 'POST') {
+    const body = await parseBody(req);
+    const { username, password, role, name, pk } = body;
+    const cleanUser = String(username || '').trim().toLowerCase();
+    if (!/^[a-z0-9._@+-]{3,64}$/.test(cleanUser)) {
+      return sendJSON(res, 400, { error: "Username/email must be 3-64 characters using letters, digits, or . _ @ + -" }, req);
+    }
+    if (typeof password !== 'string' || password.length < 8 || !/[a-zA-Z]/.test(password) || !/[0-9!@#$%^&*()_+\-=]/.test(password)) {
+      return sendJSON(res, 400, { error: "Password must be at least 8 characters and include letters plus digits or symbols" }, req);
+    }
+    const cleanRole = String(role || 'patient').toLowerCase();
+    if (cleanRole !== 'patient' && cleanRole !== 'doctor') {
+      return sendJSON(res, 400, { error: "Invalid role: must be 'patient' or 'doctor'" }, req);
+    }
+    if (pk && !prePipeline.bbs98.validatePublicKey(pk)) {
+      return sendJSON(res, 400, { error: "Invalid BBS98 public key: failed prime-order subgroup validation" }, req);
+    }
+    if (userCredentials.has(cleanUser)) {
+      return sendJSON(res, 409, { error: "Account with this username already exists" }, req);
+    }
+
+    const wallet = ethers.Wallet.createRandom();
+    const checksumAddr = wallet.address;
+    const cleanAddr = checksumAddr.toLowerCase();
+    const defaultKeys = cleanRole === 'doctor' ? bobKeys.pk : aliceKeys.pk;
+    const profile = {
+      address: checksumAddr,
+      role: cleanRole,
+      username: cleanUser,
+      name: String(name || cleanUser).trim().slice(0, 80),
+      pk: pk || defaultKeys,
+      registeredAt: Date.now()
+    };
+    const { salt, hash } = hashPasswordScrypt(password);
+    userCredentials.set(cleanUser, {
+      username: cleanUser,
+      passwordSalt: salt,
+      passwordHash: hash,
+      address: cleanAddr,
+      role: cleanRole,
+      isDemoCredential: false,
+      failedAttempts: 0,
+      lockedUntil: 0
+    });
+    userProfiles.set(cleanAddr, profile);
+    saveUserCredentials();
+    saveUserProfiles();
+
+    const sessionToken = crypto.randomBytes(32).toString('hex');
+    activeSessions.set(sessionToken, {
+      address: cleanAddr,
+      role: cleanRole,
+      username: cleanUser,
+      expiresAt: Date.now() + 7200000
+    });
+
+    return sendJSON(res, 200, {
+      success: true,
+      token: sessionToken,
+      profile
+    }, req);
+  }
+
+  // 2c. Username/Password Credential Login (Timing-Safe Scrypt + Brute-Force Lockout)
+  if (pathname === '/api/auth/credentials/login' && method === 'POST') {
+    const body = await parseBody(req);
+    const cleanUser = String(body.username || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    if (!cleanUser || !password) {
+      return sendJSON(res, 400, { error: "Username and password are required" }, req);
+    }
+
+    const cred = userCredentials.get(cleanUser);
+    if (!cred) {
+      // Constant-time work parity to prevent username timing enumeration
+      hashPasswordScrypt(password, '00000000000000000000000000000000');
+      return sendJSON(res, 401, { error: "Invalid username or password" }, req);
+    }
+    if (cred.isDemoCredential && !isSimulationEnvironment()) {
+      return sendJSON(res, 403, { error: "Forbidden: demo credentials are disabled outside local simulation testbed" }, req);
+    }
+    const now = Date.now();
+    if (cred.lockedUntil && cred.lockedUntil > now) {
+      const waitSec = Math.ceil((cred.lockedUntil - now) / 1000);
+      return sendJSON(res, 429, { error: `Account temporarily locked due to repeated failed attempts. Retry in ${waitSec}s.` }, req);
+    }
+
+    const valid = verifyPasswordScrypt(password, cred.passwordSalt, cred.passwordHash);
+    if (!valid) {
+      cred.failedAttempts = (cred.failedAttempts || 0) + 1;
+      if (cred.failedAttempts >= 5) {
+        cred.lockedUntil = now + 300000; // 5-minute cooldown lockout
+      }
+      saveUserCredentials();
+      const status = cred.failedAttempts >= 5 ? 429 : 401;
+      return sendJSON(res, status, {
+        error: cred.failedAttempts >= 5
+          ? "Account temporarily locked for 5 minutes after 5 consecutive failed attempts"
+          : "Invalid username or password"
+      }, req);
+    }
+
+    cred.failedAttempts = 0;
+    cred.lockedUntil = 0;
+    saveUserCredentials();
+
+    const cleanAddr = cred.address.toLowerCase();
+    const profile = userProfiles.get(cleanAddr) || {
+      address: ethers.getAddress(cleanAddr),
+      role: cred.role,
+      name: cleanUser,
+      username: cleanUser
+    };
+
+    const sessionToken = crypto.randomBytes(32).toString('hex');
+    activeSessions.set(sessionToken, {
+      address: cleanAddr,
+      role: cred.role,
+      username: cleanUser,
+      isDemo: Boolean(cred.isDemoCredential),
+      expiresAt: now + 7200000
+    });
+
+    const simKeys = (cred.isDemoCredential && isSimulationEnvironment())
+      ? (cred.role === 'doctor' ? { pk: bobKeys.pk, sk: bobKeys.sk } : { pk: aliceKeys.pk, sk: aliceKeys.sk })
+      : {};
+
+    return sendJSON(res, 200, {
+      success: true,
+      token: sessionToken,
+      profile,
+      ...simKeys
+    }, req);
+  }
+
+  // 2d. Session Logout / Immediate Bearer Token Revocation
+  if (pathname === '/api/auth/logout' && method === 'POST') {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
+    if (token && activeSessions.has(token)) {
+      activeSessions.delete(token);
+    }
+    return sendJSON(res, 200, { success: true, loggedOut: true }, req);
   }
 
   if (pathname === '/api/auth/profile' && method === 'GET') {
@@ -1764,8 +1978,10 @@ const server = http.createServer(async (req, res) => {
     const contentType = mimeTypes[ext] || 'application/octet-stream';
     res.writeHead(200, {
       'Content-Type': contentType,
+      'Cache-Control': ext === '.html' ? 'no-cache, no-store, must-revalidate' : 'public, max-age=300',
       'X-Content-Type-Options': 'nosniff',
-      'X-Frame-Options': 'DENY'
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'strict-origin-when-cross-origin'
     });
     fs.createReadStream(resolvedFilePath).pipe(res);
     return;
@@ -1832,6 +2048,7 @@ if (require.main === module) {
     daemon.saveIncidents();
     teleTriage.saveState();
     saveUserProfiles();
+    saveUserCredentials();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };

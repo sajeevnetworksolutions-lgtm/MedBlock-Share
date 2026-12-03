@@ -1282,6 +1282,98 @@ test('Live Application Server Full End-to-End HTTP Pipeline', async (t) => {
     }
   });
 
+  await t.test('11f. Brand SVG Logo, Security Headers, Salted Scrypt Credentials, Brute-Force Lockout & Logout', async () => {
+    // 1. Custom SVG Logo asset and security headers
+    const logoRes = await httpRequest({ path: '/assets/medblock-logo.svg' });
+    assert.equal(logoRes.status, 200);
+    assert.equal(logoRes.headers['content-type'], 'image/svg+xml');
+    assert.equal(logoRes.headers['x-content-type-options'], 'nosniff');
+    assert.equal(logoRes.headers['x-frame-options'], 'DENY');
+    assert.ok(logoRes.raw.includes('<svg') && logoRes.raw.includes('MedBlock-Share Logo'));
+
+    const htmlRes = await httpRequest({ path: '/' });
+    assert.equal(htmlRes.status, 200);
+    assert.ok(htmlRes.raw.includes('/assets/medblock-logo.svg'));
+    assert.ok(String(htmlRes.headers['cache-control'] || '').includes('no-cache'));
+
+    // 2. Weak password rejected (400)
+    const weakRes = await httpRequest({
+      path: '/api/auth/credentials/register',
+      method: 'POST',
+      body: { username: 'weakuser@medblock.local', password: '123', role: 'patient' }
+    });
+    assert.equal(weakRes.status, 400);
+
+    // 3. Strong scrypt credential registration + isolated profile without hash leak
+    const testUser = `cred_user_${Date.now()}@medblock.local`;
+    const testPass = 'StrongPass!2026';
+    const regRes = await httpRequest({
+      path: '/api/auth/credentials/register',
+      method: 'POST',
+      body: { username: testUser, password: testPass, role: 'patient', name: 'Credential Test Patient' }
+    });
+    assert.equal(regRes.status, 200);
+    assert.ok(regRes.json.token);
+    assert.equal(regRes.json.profile.passwordHash, undefined);
+    assert.equal(regRes.json.profile.passwordSalt, undefined);
+    assert.equal(String(regRes.headers['cache-control'] || ''), 'no-store');
+    assert.equal(regRes.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+
+    const profRes = await httpRequest({ path: `/api/auth/profile?address=${encodeURIComponent(regRes.json.profile.address)}` });
+    assert.equal(profRes.status, 200);
+    assert.equal(profRes.json.passwordHash, undefined);
+    assert.equal(profRes.json.passwordSalt, undefined);
+
+    // 4. Duplicate username blocked (409)
+    const dupRes = await httpRequest({
+      path: '/api/auth/credentials/register',
+      method: 'POST',
+      body: { username: testUser, password: testPass, role: 'patient' }
+    });
+    assert.equal(dupRes.status, 409);
+
+    // 5. Logout revokes Bearer token immediately (401 on subsequent /api/records)
+    const beforeLogout = await httpRequest({ path: '/api/records', headers: { Authorization: `Bearer ${regRes.json.token}` } });
+    assert.equal(beforeLogout.status, 200);
+    const logoutRes = await httpRequest({ path: '/api/auth/logout', method: 'POST', headers: { Authorization: `Bearer ${regRes.json.token}` } });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(logoutRes.json.loggedOut, true);
+    const afterLogout = await httpRequest({ path: '/api/records', headers: { Authorization: `Bearer ${regRes.json.token}` } });
+    assert.equal(afterLogout.status, 401);
+
+    // 6. Demo credential sign-in works in testbed and is blocked outside simulation mode
+    const aliceCredLogin = await httpRequest({
+      path: '/api/auth/credentials/login',
+      method: 'POST',
+      body: { username: 'alice@medblock.local', password: process.env.MEDBLOCK_ALICE_PASSCODE || 'MedBlock#Alice2026' }
+    });
+    assert.equal(aliceCredLogin.status, 200);
+    assert.ok(aliceCredLogin.json.token && aliceCredLogin.json.pk && aliceCredLogin.json.sk);
+
+    // 7. Brute-force lockout after 5 consecutive bad passwords
+    for (let i = 1; i <= 4; i++) {
+      const badLogin = await httpRequest({
+        path: '/api/auth/credentials/login',
+        method: 'POST',
+        body: { username: testUser, password: 'WrongPassword!1' }
+      });
+      assert.equal(badLogin.status, 401);
+    }
+    const fifthBad = await httpRequest({
+      path: '/api/auth/credentials/login',
+      method: 'POST',
+      body: { username: testUser, password: 'WrongPassword!1' }
+    });
+    assert.equal(fifthBad.status, 429);
+
+    const lockedEvenValid = await httpRequest({
+      path: '/api/auth/credentials/login',
+      method: 'POST',
+      body: { username: testUser, password: testPass }
+    });
+    assert.equal(lockedEvenValid.status, 429);
+  });
+
   await t.test('12. Graceful Server Teardown', async () => {
     if (serverInstance && serverInstance.close) {
       await new Promise((resolve) => serverInstance.close(resolve));

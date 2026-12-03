@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light only">
   <title>MedBlock-Share: Decentralized Patient-Centric EHR &amp; Tele-Triage</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/medblock-logo.svg">
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Lucide Icons CDN -->
@@ -50,9 +51,7 @@
   <header class="border-b border-slate-200 bg-white/95 backdrop-blur sticky top-0 z-50 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center space-x-3">
-        <div class="bg-cyan-50 text-cyan-600 p-2 rounded-lg border border-cyan-200">
-          <i data-lucide="shield-plus" class="w-6 h-6"></i>
-        </div>
+        <img src="/assets/medblock-logo.svg" alt="MedBlock-Share Logo" class="w-10 h-10 rounded-xl shadow-sm border border-cyan-200 bg-white p-0.5 flex-shrink-0">
         <div>
           <h1 class="text-lg font-bold bg-gradient-to-r from-cyan-700 to-teal-600 bg-clip-text text-transparent">
             MedBlock-Share
@@ -83,9 +82,13 @@
           <span id="network-status-dot" class="w-2 h-2 flex-shrink-0 rounded-full bg-emerald-500 animate-pulse"></span>
           <span id="network-status-label" class="text-slate-700 font-medium truncate">Connecting...</span>
         </div>
-        <button type="button" onclick="openAuthModal()" id="active-wallet-pill" title="Manage Wallet Session &amp; Authentication" class="bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 px-3 py-1.5 rounded-lg font-mono font-medium transition flex items-center space-x-1.5">
-          <i data-lucide="wallet" class="w-3.5 h-3.5 text-cyan-700"></i>
-          <span id="active-wallet-label">0x7099...79C8 (Alice)</span>
+        <button type="button" onclick="openAuthModal()" id="active-wallet-pill" title="Manage Wallet Session &amp; Credentials" class="bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border border-cyan-200 px-3 py-1.5 rounded-lg font-mono font-medium transition flex items-center space-x-1.5">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-cyan-700"></i>
+          <span id="active-wallet-label">Sign In Required</span>
+        </button>
+        <button type="button" onclick="logoutSession()" id="logout-session-btn" title="Lock Vault &amp; Revoke Session Token" class="hidden bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 border border-slate-200 hover:border-red-300 px-2.5 py-1.5 rounded-lg font-medium transition flex items-center space-x-1">
+          <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+          <span>Lock</span>
         </button>
       </div>
     </div>
@@ -778,41 +781,97 @@
     </div>
   </div>
 
-  <!-- Wallet Authentication & Identity Switcher Modal -->
-  <div id="auth-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+  <!-- Security & Credential Access Modal / Login Gate -->
+  <div id="auth-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
       <div class="flex justify-between items-center pb-3 border-b border-slate-200">
-        <h3 class="font-bold text-slate-900 text-base">Wallet Authentication &amp; Identity Console</h3>
-        <button onclick="closeAuthModal()" class="text-slate-400 hover:text-slate-700">✕</button>
+        <div class="flex items-center space-x-2.5">
+          <img src="/assets/medblock-logo.svg" alt="MedBlock-Share Logo" class="w-9 h-9 rounded-lg border border-cyan-200 bg-white p-0.5">
+          <div>
+            <h3 class="font-bold text-slate-900 text-base">Security &amp; Credential Access</h3>
+            <p class="text-[11px] text-slate-500">Salted Scrypt Auth · EIP-191 Nonce · Client BBS98 Vault</p>
+          </div>
+        </div>
+        <button id="auth-close-btn" type="button" onclick="closeAuthModal()" class="text-slate-400 hover:text-slate-700 text-sm px-2 py-1">✕</button>
       </div>
 
       <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs space-y-1">
-        <div>Active Patient Session: <span id="auth-patient-status" class="font-mono text-cyan-700">Checking...</span></div>
-        <div>Active Doctor Session: <span id="auth-doctor-status" class="font-mono text-emerald-700">Checking...</span></div>
+        <div>Active Patient Session: <span id="auth-patient-status" class="font-mono text-cyan-700">Not Signed In</span></div>
+        <div>Active Doctor Session: <span id="auth-doctor-status" class="font-mono text-emerald-700">Not Signed In</span></div>
       </div>
 
+      <div id="auth-modal-feedback" class="hidden p-2.5 rounded-xl border text-xs font-medium"></div>
+
+      <!-- 1. Username & Password Credentials -->
+      <div class="space-y-3 bg-slate-50/70 border border-slate-200 rounded-xl p-3.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-700 uppercase">1. Account Credentials (Salted Scrypt)</span>
+          <div class="flex space-x-1 bg-slate-200/70 p-0.5 rounded-lg text-[11px] font-semibold">
+            <button type="button" id="cred-mode-login" onclick="setCredentialMode('login')" class="px-2.5 py-1 rounded-md bg-white text-cyan-700 shadow-sm">Sign In</button>
+            <button type="button" id="cred-mode-register" onclick="setCredentialMode('register')" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900">Create Account</button>
+          </div>
+        </div>
+
+        <form onsubmit="submitCredentialAuth(event)" class="space-y-2.5">
+          <div id="cred-register-fields" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="text-[11px] text-slate-600 font-medium block mb-1">Full Name / Clinician Title</label>
+              <input id="cred-name" type="text" placeholder="e.g. Dr. Maya Rao" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900">
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-600 font-medium block mb-1">Account Role</label>
+              <select id="cred-role" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900">
+                <option value="patient">Patient</option>
+                <option value="doctor">Clinician / Doctor</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="text-[11px] text-slate-600 font-medium block mb-1">Username or Clinical Email</label>
+            <input id="cred-username" type="text" autocomplete="username" placeholder="alice@medblock.local" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-mono" required>
+          </div>
+          <div>
+            <label class="text-[11px] text-slate-600 font-medium block mb-1">Password <span class="text-slate-400">(8+ chars, brute-force locked after 5 tries)</span></label>
+            <input id="cred-password" type="password" autocomplete="current-password" placeholder="••••••••••••" class="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900 font-mono" required>
+          </div>
+
+          <button id="cred-submit-btn" type="submit" class="w-full py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold shadow-sm transition">
+            Sign In with Credentials
+          </button>
+        </form>
+      </div>
+
+      <!-- 2. Browser Web3 Wallet -->
       <div class="space-y-2">
-        <span class="text-xs font-bold text-slate-700 uppercase block">1. Browser Wallet Challenge-Response Login (EIP-191)</span>
-        <p class="text-[11px] text-slate-500">Connects to MetaMask / EIP-1193 wallet and signs single-use `/api/auth/nonce`.</p>
+        <span class="text-xs font-bold text-slate-700 uppercase block">2. Browser Wallet Challenge-Response (EIP-191)</span>
         <div class="flex space-x-2">
           <select id="auth-wallet-role" class="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-900">
             <option value="patient">Register / Login as Patient</option>
             <option value="doctor">Register / Login as Doctor</option>
           </select>
-          <button type="button" onclick="connectBrowserWallet()" class="flex-1 py-2 px-3 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl text-xs font-bold shadow-sm">
+          <button type="button" onclick="connectBrowserWallet()" class="flex-1 py-2 px-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold shadow-sm">
             Sign In with Browser Wallet
           </button>
         </div>
       </div>
 
-      <div class="pt-3 border-t border-slate-200 space-y-2">
-        <span class="text-xs font-bold text-slate-700 uppercase block">2. Local Testbed Session Bootstrap</span>
+      <!-- 3. Local Simulation Quick Access -->
+      <div id="auth-demo-section" class="pt-3 border-t border-slate-200 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-700 uppercase">3. Local Testbed Demo Access (Chain 31337 Only)</span>
+          <span class="text-[10px] font-mono text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">Disabled in Prod</span>
+        </div>
+        <div class="text-[11px] text-slate-500 font-mono bg-slate-50 border border-slate-200 rounded-lg p-2 space-y-0.5">
+          <div>Patient: <span class="text-slate-800">alice@medblock.local</span> · <span class="text-slate-600">MedBlock#Alice2026</span></div>
+          <div>Doctor: &nbsp;<span class="text-slate-800">bob@medblock.local</span> &nbsp; · <span class="text-slate-600">MedBlock#Bob2026</span></div>
+        </div>
         <div class="flex space-x-2">
           <button type="button" onclick="bootstrapRoleSession('patient')" class="flex-1 py-2 bg-cyan-50 hover:bg-cyan-100 border border-cyan-300 text-cyan-800 rounded-xl text-xs font-semibold">
-            Refresh Alice (Patient)
+            Sign In as Alice (Patient)
           </button>
           <button type="button" onclick="bootstrapRoleSession('doctor')" class="flex-1 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-xl text-xs font-semibold">
-            Refresh Dr. Bob (Doctor)
+            Sign In as Dr. Bob (Doctor)
           </button>
         </div>
       </div>
@@ -969,24 +1028,78 @@
       }
     }
 
+    let credentialAuthMode = 'login';
+
+    function persistTabAuthState() {
+      try {
+        sessionStorage.setItem('medblock_tab_auth', JSON.stringify({ sessionTokens, sessionAddresses }));
+      } catch (e) {}
+    }
+
+    function restoreTabAuthState() {
+      try {
+        const raw = sessionStorage.getItem('medblock_tab_auth');
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        let restored = false;
+        ['patient', 'doctor'].forEach(r => {
+          if (parsed.sessionTokens && parsed.sessionTokens[r] && parsed.sessionAddresses && parsed.sessionAddresses[r]) {
+            sessionTokens[r] = parsed.sessionTokens[r];
+            sessionAddresses[r] = parsed.sessionAddresses[r];
+            const k = loadLocalClientKeys(sessionAddresses[r]);
+            if (k && k.sk) clientKeys[r] = k;
+            restored = true;
+          }
+        });
+        return restored;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function hasAnyActiveSession() {
+      return Boolean(sessionTokens.patient || sessionTokens.doctor);
+    }
+
+    async function refreshProtectedViews() {
+      if (!hasAnyActiveSession()) return;
+      await Promise.all([
+        loadRecords(),
+        loadDoctorDiscovery(),
+        refreshConsentStatus(),
+        loadForensicIncidents(),
+        loadActiveCalls()
+      ]);
+    }
+
     function updateHeaderIdentity() {
       const lbl = document.getElementById('active-wallet-label');
+      const lockBtn = document.getElementById('logout-session-btn');
+      const closeBtn = document.getElementById('auth-close-btn');
       const pStat = document.getElementById('auth-patient-status');
       const dStat = document.getElementById('auth-doctor-status');
       if (pStat) pStat.textContent = sessionAddresses.patient ? `${shortAddr(sessionAddresses.patient)} (Authenticated)` : 'Not Signed In';
       if (dStat) dStat.textContent = sessionAddresses.doctor ? `${shortAddr(sessionAddresses.doctor)} (Authenticated)` : 'Not Signed In';
+      if (lockBtn) lockBtn.classList.toggle('hidden', !hasAnyActiveSession());
+      if (closeBtn) closeBtn.classList.toggle('hidden', !hasAnyActiveSession());
       if (!lbl) return;
       if (activeTab === 'doctor' && sessionAddresses.doctor) {
         lbl.textContent = `${shortAddr(sessionAddresses.doctor)} (Doctor)`;
       } else if (sessionAddresses.patient) {
         lbl.textContent = `${shortAddr(sessionAddresses.patient)} (Patient)`;
+      } else if (sessionAddresses.doctor) {
+        lbl.textContent = `${shortAddr(sessionAddresses.doctor)} (Doctor)`;
+      } else {
+        lbl.textContent = 'Sign In Required';
       }
     }
 
     function updateKeyPreview() {
       const el = document.getElementById('patient-pk-preview');
-      if (el && clientKeys.patient.pk) {
-        el.textContent = `${clientKeys.patient.pk.slice(0, 14)}... (Subgroup Verified)`;
+      if (el) {
+        el.textContent = clientKeys.patient.pk
+          ? `${clientKeys.patient.pk.slice(0, 14)}... (Subgroup Verified)`
+          : 'Not initialized';
       }
     }
 
@@ -995,13 +1108,130 @@
       return tok ? { 'Authorization': 'Bearer ' + tok } : {};
     }
 
-    // Auth Modal & EIP-191 Browser Wallet Sign-In
+    // Auth Modal, Credentials Login & EIP-191 Browser Wallet Sign-In
+    function setAuthFeedback(msg, isError = false) {
+      const box = document.getElementById('auth-modal-feedback');
+      if (!box) return;
+      if (!msg) {
+        box.classList.add('hidden');
+        return;
+      }
+      box.textContent = msg;
+      box.className = isError
+        ? 'p-2.5 rounded-xl border text-xs font-medium bg-red-50 border-red-200 text-red-700'
+        : 'p-2.5 rounded-xl border text-xs font-medium bg-emerald-50 border-emerald-200 text-emerald-800';
+      box.classList.remove('hidden');
+    }
+
+    function setCredentialMode(mode) {
+      credentialAuthMode = mode === 'register' ? 'register' : 'login';
+      const regFields = document.getElementById('cred-register-fields');
+      const submitBtn = document.getElementById('cred-submit-btn');
+      const loginTab = document.getElementById('cred-mode-login');
+      const regTab = document.getElementById('cred-mode-register');
+      if (regFields) regFields.classList.toggle('hidden', credentialAuthMode !== 'register');
+      if (submitBtn) submitBtn.textContent = credentialAuthMode === 'register' ? 'Create Encrypted Account' : 'Sign In with Credentials';
+      if (loginTab) loginTab.className = credentialAuthMode === 'login' ? 'px-2.5 py-1 rounded-md bg-white text-cyan-700 shadow-sm' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900';
+      if (regTab) regTab.className = credentialAuthMode === 'register' ? 'px-2.5 py-1 rounded-md bg-white text-cyan-700 shadow-sm' : 'px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900';
+      setAuthFeedback('');
+    }
+
     function openAuthModal() {
       updateHeaderIdentity();
+      setAuthFeedback('');
       document.getElementById('auth-modal').classList.remove('hidden');
     }
+
     function closeAuthModal() {
+      if (!hasAnyActiveSession()) return;
       document.getElementById('auth-modal').classList.add('hidden');
+    }
+
+    async function submitCredentialAuth(ev) {
+      if (ev) ev.preventDefault();
+      const username = document.getElementById('cred-username').value.trim();
+      const password = document.getElementById('cred-password').value;
+      const role = document.getElementById('cred-role').value;
+      const name = document.getElementById('cred-name').value.trim();
+      setAuthFeedback('');
+
+      try {
+        let payload = { username, password };
+        let newClientKeys = null;
+        if (credentialAuthMode === 'register') {
+          newClientKeys = clientCrypto.bbs98.generateKeypair();
+          payload = { username, password, role, name: name || username, pk: newClientKeys.pk };
+        }
+        const endpoint = credentialAuthMode === 'register' ? '/api/auth/credentials/register' : '/api/auth/credentials/login';
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setAuthFeedback(data.error || 'Authentication failed', true);
+          return;
+        }
+        const assignedRole = (data.profile && data.profile.role) || 'patient';
+        const addr = (data.profile && data.profile.address || '').toLowerCase();
+        sessionTokens[assignedRole] = data.token;
+        sessionAddresses[assignedRole] = addr;
+        if (newClientKeys) {
+          clientKeys[assignedRole] = newClientKeys;
+          saveLocalClientKeys(addr, newClientKeys);
+        } else if (data.pk && data.sk) {
+          clientKeys[assignedRole] = { pk: data.pk, sk: data.sk };
+          saveLocalClientKeys(addr, clientKeys[assignedRole]);
+        } else {
+          const existing = loadLocalClientKeys(addr);
+          if (existing && existing.sk) {
+            clientKeys[assignedRole] = existing;
+          } else {
+            const gen = clientCrypto.bbs98.generateKeypair();
+            clientKeys[assignedRole] = gen;
+            saveLocalClientKeys(addr, gen);
+          }
+        }
+        document.getElementById('cred-password').value = '';
+        persistTabAuthState();
+        updateHeaderIdentity();
+        updateKeyPreview();
+        closeAuthModal();
+        showGlobalAlert('CREDENTIAL AUTHENTICATION VERIFIED', `Signed in as ${data.profile.name || username} (${assignedRole}).`, 'success');
+        if (assignedRole === 'doctor' && !sessionTokens.patient) switchTab('doctor');
+        await refreshProtectedViews();
+      } catch (err) {
+        setAuthFeedback(err.message || 'Authentication error', true);
+      }
+    }
+
+    async function logoutSession() {
+      for (const r of ['patient', 'doctor']) {
+        if (sessionTokens[r]) {
+          await fetch('/api/auth/logout', {
+            method: 'POST',
+            headers: { 'Authorization': 'Bearer ' + sessionTokens[r] }
+          }).catch(() => {});
+        }
+        sessionTokens[r] = null;
+        sessionAddresses[r] = null;
+        clientKeys[r] = { sk: null, pk: null };
+      }
+      try { sessionStorage.removeItem('medblock_tab_auth'); } catch (e) {}
+      cleanupWebRTCPeers();
+      const tbody = document.getElementById('patient-records-tbody');
+      if (tbody) tbody.innerHTML = '<tr><td colspan="7" class="p-4 text-center text-slate-400 text-xs">Vault locked — sign in to view encrypted records.</td></tr>';
+      const viewerBody = document.getElementById('viewer-plaintext-body');
+      if (viewerBody) viewerBody.textContent = '';
+      const recSel = document.getElementById('doctor-record-select');
+      if (recSel) recSel.innerHTML = '<option value="">-- Sign in to discover authorized records --</option>';
+      const decPre = document.getElementById('doctor-decrypted-output');
+      if (decPre) decPre.textContent = '';
+      updateHeaderIdentity();
+      updateKeyPreview();
+      openAuthModal();
+      showGlobalAlert('VAULT LOCKED', 'Session tokens revoked and clinical view locked.', 'info');
     }
 
     async function bootstrapRoleSession(role) {
@@ -1012,20 +1242,24 @@
       });
       const data = await res.json();
       if (!res.ok) {
+        setAuthFeedback(data.error || 'Demo bootstrap disabled', true);
         showGlobalAlert('AUTH ERROR', data.error || 'Demo bootstrap disabled', 'tamper');
         return;
       }
       sessionTokens[role] = data.token;
       sessionAddresses[role] = data.address;
       if (data.pk && data.sk) {
-        clientKeys[role] = { pk: data.pk, sk: data.sk };
+        const stored = loadLocalClientKeys(data.address);
+        clientKeys[role] = (role === 'patient' && stored && stored.sk) ? stored : { pk: data.pk, sk: data.sk };
         saveLocalClientKeys(data.address, clientKeys[role]);
       }
+      persistTabAuthState();
       updateHeaderIdentity();
       updateKeyPreview();
-      showGlobalAlert('SESSION AUTHENTICATED', `Active ${role} wallet switched cleanly to ${shortAddr(data.address)}.`, 'success');
-      await Promise.all([loadRecords(), loadDoctorDiscovery(), refreshConsentStatus(), loadActiveCalls()]);
       closeAuthModal();
+      showGlobalAlert('SESSION AUTHENTICATED', `Active ${role} wallet switched cleanly to ${shortAddr(data.address)}.`, 'success');
+      if (role === 'doctor' && !sessionTokens.patient) switchTab('doctor');
+      await refreshProtectedViews();
     }
 
     async function connectBrowserWallet() {
@@ -2441,18 +2675,23 @@
         }
         isLocalDev = (hData.executionMode === 'LOCAL_SIMULATION_TESTBED') || (hData.chainId === '31337');
       } catch (e) {}
-      if (isLocalDev) {
-        await initDemoSessions();
+
+      const demoSection = document.getElementById('auth-demo-section');
+      if (demoSection && !isLocalDev) {
+        demoSection.classList.add('hidden');
       }
+
+      restoreTabAuthState();
       initEventStream();
-      await Promise.all([
-        loadRecords(),
-        loadDoctorDiscovery(),
-        refreshConsentStatus(),
-        loadBenchmarkData(),
-        loadForensicIncidents(),
-        loadActiveCalls()
-      ]);
+      await loadBenchmarkData();
+      updateHeaderIdentity();
+      updateKeyPreview();
+
+      if (hasAnyActiveSession()) {
+        await refreshProtectedViews();
+      } else {
+        openAuthModal();
+      }
       lucide.createIcons();
     });
   </script>
