@@ -75,9 +75,6 @@
         <button onclick="switchTab('benchmark')" id="tab-benchmark" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition">
           <i data-lucide="bar-chart-3" class="inline w-3.5 h-3.5 mr-1"></i> Synthetic ICU Benchmark
         </button>
-        <button onclick="switchTab('viva')" id="tab-viva" class="tab-btn whitespace-nowrap px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-white transition">
-          <i data-lucide="award" class="inline w-3.5 h-3.5 mr-1"></i> Viva Defense Q&amp;A
-        </button>
       </nav>
 
       <!-- Network & Wallet Indicator -->
@@ -720,64 +717,6 @@
 
     </section>
 
-    <!-- ========================================== -->
-    <!-- TAB 5: VIVA-VOCE DEFENSE Q&A (EXAMINER READY) -->
-    <!-- ========================================== -->
-    <section id="panel-viva" class="hidden space-y-6">
-
-      <div class="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-        <div class="pb-4 border-b border-slate-200">
-          <div class="inline-flex items-center space-x-2 bg-emerald-50 border border-emerald-200 text-emerald-700 px-3 py-1 rounded-full text-xs font-bold uppercase mb-2">
-            <i data-lucide="check-circle" class="w-3.5 h-3.5"></i>
-            <span>M.Tech Master Dissertation Viva Defense Preparation</span>
-          </div>
-          <h2 class="text-xl font-bold text-slate-900">Examiner-Ready Viva-Voce Questions &amp; Cryptographic Proofs</h2>
-          <p class="text-xs text-slate-500 mt-1">Directly answers the primary defense inquiries defined in Section 6 &amp; 11 of the synopsis.</p>
-        </div>
-
-        <div class="mt-6 space-y-4">
-          <div class="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-            <h4 class="font-bold text-cyan-800 text-sm flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-cyan-100 border border-cyan-300 text-cyan-800 flex items-center justify-center text-xs">Q1</span>
-              <span>How does the Emergency Tele-Triage feature protect patients in acute clinical risk?</span>
-            </h4>
-            <p class="text-xs text-slate-700 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-900">Ans:</span> When a patient triggers the 1-click SOS button, priority medical telemetry is dispatched to the designated clinician via Server-Sent Events and WebRTC signaling in <span class="font-mono text-emerald-700 font-semibold">&lt; 380 ms</span>, creating a time-bounded emergency override on the smart contract so clinicians can review records and coordinate triage rapidly.
-            </p>
-          </div>
-
-          <div class="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-            <h4 class="font-bold text-cyan-800 text-sm flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-cyan-100 border border-cyan-300 text-cyan-800 flex items-center justify-center text-xs">Q2</span>
-              <span>What happens when an unauthorized user attempts to modify or tamper with a patient's record?</span>
-            </h4>
-            <p class="text-xs text-slate-700 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-900">Ans:</span> The smart contract validates cryptographic ownership via ECDSA signatures using <span class="font-mono text-cyan-700">Audit(H_CID, &sigma;) = 1{VerifySig(pk_patient, H_CID, &sigma;)}</span>. Using the non-reverting tamper defense guard (<span class="font-mono text-cyan-700">tamperProtectedUpdate</span>), an unauthorized mutation attempt is rejected while preserving record state and emitting an on-chain <span class="font-mono text-purple-700">UnauthorizedTamperAttempt</span> event (<span class="font-mono text-emerald-700 font-semibold">emitTamperAlert</span> verified at <span class="font-mono text-emerald-700 font-semibold">30,652 gas &lt;= 42,500 gas</span> on Hardhat EVM). The automated daemon correlates the log with gateway ingress headers and persists dual alerts.
-            </p>
-          </div>
-
-          <div class="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-            <h4 class="font-bold text-cyan-800 text-sm flex items-center space-x-2">
-              <span class="w-6 h-6 rounded-full bg-cyan-100 border border-cyan-300 text-cyan-800 flex items-center justify-center text-xs">Q3</span>
-              <span>Why is Proxy Re-Encryption essential for sharing medical records between patient and doctor?</span>
-            </h4>
-            <p class="text-xs text-slate-700 pl-8 leading-relaxed">
-              <span class="font-bold text-slate-900">Ans:</span> Proxy Re-Encryption (BBS98) allows an honest-but-curious proxy server to transform patient-encrypted ciphertext <span class="font-mono text-cyan-700">C_A = (g^{r * sk_A}, m * g^r)</span> into doctor-encrypted ciphertext <span class="font-mono text-cyan-700">C_B = (g^{r * sk_B}, m * g^r)</span> using <span class="font-mono text-cyan-700">rk_{A-&gt;B} = (sk_B / sk_A) mod q</span>, without the proxy learning plaintext or storing raw keys on-chain.
-            </p>
-          </div>
-
-          <div class="p-5 bg-gradient-to-r from-slate-50 to-cyan-50 rounded-xl border border-cyan-200 font-mono text-xs text-slate-800 space-y-2">
-            <span class="text-cyan-800 font-bold block uppercase tracking-wider text-[11px]">Section 6: Mathematical Proof Summary</span>
-            <div>• Proxy Transformation: <span class="text-emerald-700 font-semibold">c1' = (c1)^{rk_{A-&gt;B}} = (g^{r * sk_A})^{(sk_B / sk_A)} = g^{r * sk_B} mod p</span></div>
-            <div>• Doctor Decryption: <span class="text-emerald-700 font-semibold">g^r = (c1')^{1 / sk_B} mod p &nbsp;==&gt;&nbsp; m = c2 / g^r mod p</span></div>
-            <div>• Tamper Alert Gas Bound: <span class="text-emerald-700 font-semibold">Gas(emitTamperAlert) = 30,652 gas (Hardhat receipt) / 28,825 gas (sim) &lt;= 42,500 gas [COMPLIANT]</span></div>
-            <div>• Emergency Tele-Triage Latency: <span class="text-emerald-700 font-semibold">CPU Microbench = 0.0065 ms | Modeled WAN = 31.37 ms &lt;= 380 ms [COMPLIANT]</span></div>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
   </main>
 
   <!-- Upload / Update Medical Record Modal -->
@@ -1168,7 +1107,7 @@
     // Tab Switching
     function switchTab(tab) {
       activeTab = tab;
-      const tabs = ['patient', 'doctor', 'attacker', 'benchmark', 'viva'];
+      const tabs = ['patient', 'doctor', 'attacker', 'benchmark'];
       tabs.forEach(t => {
         const btn = document.getElementById(`tab-${t}`);
         const panel = document.getElementById(`panel-${t}`);

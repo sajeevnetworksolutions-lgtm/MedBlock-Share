@@ -24,7 +24,7 @@ Designed for academic project evaluation and faculty/examiner live walkthroughs 
 
 ### Step 1 — System Architecture & Health Verification (1.5 min)
 - **Action**: Show Tab A at `http://localhost:4000/`. Point to the top green status pill (`Solidity EVM Connected (0x5FbD...0aa3) · Kubo IPFS`).
-- **Expected Outcome**: Light-Mode interface loads cleanly with five navigation tabs: `Patient Vault`, `Doctor Tele-Triage`, `Tamper Forensics`, `Synthetic ICU Benchmark`, and `Viva Defense Q&A`.
+- **Expected Outcome**: Light-Mode interface loads cleanly with four navigation tabs: `Patient Vault`, `Doctor Tele-Triage`, `Tamper Forensics`, and `Synthetic ICU Benchmark`.
 - **Technical Concept**: Confirms live JSON-RPC connection to Hardhat EVM (`31337`), deployed `MedBlockRegistry.sol`, live Kubo `0.29.0` HTTP RPC, and Server-Sent Events (`/api/events`).
 
 ### Step 2 — User Authentication & BBS98 Key Management (1.5 min)
@@ -81,9 +81,9 @@ Designed for academic project evaluation and faculty/examiner live walkthroughs 
 - **Expected Outcome**: Hardhat executes `tamperProtectedUpdate` with transaction status `0x1`, emits persistent `UnauthorizedTamperAttempt` without mutating state, and `quarantineRecord` freezes further reads with HTTP `423`.
 - **Technical Concept**: Demonstrates the resolution of the **EVM Revert-Logging Paradox** and realistic proxy-topology attribution disclosures.
 
-### Step 10 — Benchmark Dashboard & Viva Q&A Defense Tab (1.5 min)
+### Step 10 — Benchmark Dashboard Verification (1.5 min)
 - **Action**:
   1. Open **Synthetic ICU Benchmark** (`GET /api/benchmark`), compare the loaded reference paper metrics (`0.9969 ms` sum of means, `30,652 gas`), and click **Run Live Reproducible Benchmark** (`POST /api/benchmark/run`) inside the Docker container.
-  2. Briefly open **Viva Defense Q&A** to highlight the cryptographic proof summary alongside [VIVA_QUESTIONS_AND_ANSWERS.md](./VIVA_QUESTIONS_AND_ANSWERS.md).
+  2. Reference [VIVA_QUESTIONS_AND_ANSWERS.md](./VIVA_QUESTIONS_AND_ANSWERS.md) offline during examiner Q&A.
 - **Expected Outcome**: Live Python benchmark completes cleanly inside `medblock-share-server` and renders updated component latencies cleanly on the dashboard.
 - **Technical Concept**: Reproducible empirical benchmarking distinguishing CPU microbenchmark latency from theoretical WAN and storage cost models.
