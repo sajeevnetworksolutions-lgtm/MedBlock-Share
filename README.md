@@ -5,7 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-v22%20%7C%20v24-green.svg)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Hardhat](https://img.shields.io/badge/Hardhat-2.30.0-yellow.svg)](https://hardhat.org/)
-[![Tests](https://img.shields.io/badge/Tests-54%20Automated%20Tests%20Passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-55%20Automated%20Tests%20Passed-brightgreen.svg)]()
 
 > **Academic Research & Engineering Implementation**  
 > **Repository:** `https://github.com/sajeevnetworksolutions-lgtm/MedBlock-Share`  
@@ -151,7 +151,9 @@ Evaluated against 10,000 synthetic patient records generated under a **Synthetic
 MedBlock-Share/
 ├── client/
 │   └── public/
-│       ├── index.html              # Light-mode single-page clinical web dashboard
+│       ├── assets/
+│       │   └── medblock-logo.svg   # Custom blockchain + security shield vector logo
+│       ├── index.html              # Light-mode single-page clinical web dashboard + login gate
 │       └── js/bbs98_client.js      # Browser WebCrypto AES-256-GCM + BBS98 PRE client
 ├── contracts/
 │   └── MedBlockRegistry.sol        # Solidity 0.8.24 registry & tamper defense guard
@@ -175,7 +177,7 @@ MedBlock-Share/
 │   └── verify_direct.js            # Direct module assertion pipeline
 ├── test/
 │   ├── comprehensive_suite.test.js # 20 automated unit/integration/crypto/contract tests
-│   ├── e2e_server_pipeline.test.js # 23 live server HTTP, crypto, & Kubo/restart tests
+│   ├── e2e_server_pipeline.test.js # 24 live server HTTP, crypto, credentials, & Kubo/restart tests
 │   ├── evm_integration.test.js     # Real Hardhat JSON-RPC Solidity integration test
 │   ├── medblock.test.js            # 10 Hardhat EVM smart contract tests
 │   └── test_cross_crypto.py        # Python <-> Node.js cross-language crypto test
@@ -232,7 +234,7 @@ npx hardhat compile
 
 ### Step 3: Run the Complete Test Suite
 ```bash
-# 1. Full-Stack Unit & HTTP E2E Suite (43 tests: 43 passed, 0 failed)
+# 1. Full-Stack Unit & HTTP E2E Suite (44 tests: 44 passed, 0 failed)
 npm test
 
 # 2. Live Solidity JSON-RPC Integration Test (Hardhat Node + MedBlockRegistry.sol)
@@ -250,7 +252,7 @@ node scripts/verify_direct.js
 # 6. Synthetic ICU-Like Scenario Benchmark (10,000 Records)
 npm run benchmark
 ```
-*(Combined, 54 automated test cases pass with 0 failures across Suites 1–3.)*
+*(Combined, 55 automated test cases pass with 0 failures across Suites 1–3.)*
 
 ### Step 4: Start the Live Application
 
@@ -301,7 +303,7 @@ Open **`http://localhost:4000`** in any WebRTC-compatible browser (Light Mode in
 | Domain | Endpoints | Security & Function |
 | :--- | :--- | :--- |
 | **Health & Telemetry** | `GET /api/health`, `GET /api/events` | Runtime mode (`EVM_CONTRACT_CONNECTED` / `LOCAL_SIMULATION_TESTBED`), Kubo status, SSE stream |
-| **Authentication** | `GET /api/auth/nonce`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/demo-session` | EIP-191 nonce challenge/verify (2h Bearer token); demo bootstrap restricted to simulation loopback/bridge |
+| **Authentication** | `POST /api/auth/credentials/register`, `POST /api/auth/credentials/login`, `POST /api/auth/logout`, `GET /api/auth/nonce`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/demo-session` | Salted `scrypt` credentials + 5-attempt lockout, instant token revocation, EIP-191 nonce challenge/verify (2h Bearer token); demo bootstrap restricted to simulation loopback/bridge |
 | **Records & IPFS** | `POST /api/records/upload`, `POST /api/records/update`, `GET /api/records`, `GET /api/records/ciphertext`, `GET /api/records/verify` | Encrypted ciphertext pin/cat on Kubo or `.dat`/`.meta.json` fallback, integrity & pin verification |
 | **Consent & PRE** | `POST /api/consent/grant`, `POST /api/consent/revoke`, `GET /api/consent/status`, `GET /api/doctor/patients`, `POST /api/crypto/proxy-transform`, `POST /api/crypto/doctor-decrypt` | Patient-owned delegation & server-side atomic transform `C_A -> C_B` (raw keys never returned) |
 | **Emergency & WebRTC** | `POST /api/sos/trigger`, `POST /api/sos/accept`, `POST /api/sos/signal`, `POST /api/sos/precaution`, `POST /api/sos/terminate`, `POST /api/sos/revoke-emergency`, `GET /api/sos/calls` | Emergency SOS override, participant-scoped WebRTC SDP/ICE relay & precaution chat |

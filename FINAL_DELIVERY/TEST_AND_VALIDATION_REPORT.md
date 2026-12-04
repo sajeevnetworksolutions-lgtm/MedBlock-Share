@@ -1,15 +1,15 @@
 # MedBlock-Share: Test and Validation Report
 
-All results documented below were observed directly against the latest verified system state (`commit 0c01bbb5a7c8ecf33aa398b78898c677a4cd885f` / Dockerized stack at `http://localhost:4000/`). No test results, gas receipts, media frames, or benchmark figures have been fabricated or forced to match reference targets.
+All results documented below were observed directly against the latest verified application baseline (`commit 8d5c2b8ed27fb1cfaba02e4306be362e91c95ab3` / Dockerized stack at `http://localhost:4000/`). No test results, gas receipts, media frames, or benchmark figures have been fabricated or forced to match reference targets.
 
 ---
 
-## 1. Automated Suite Summary (`54/54` Node & Hardhat Tests + Python Interop + Direct Verification)
+## 1. Automated Suite Summary (`55/55` Node & Hardhat Tests + Python Interop + Direct Verification)
 
 | Suite / Command | Scope | Outcome | Key Observed Evidence |
 | :--- | :--- | :--- | :--- |
-| `npm test` | `test/comprehensive_suite.test.js` + `test/e2e_server_pipeline.test.js` | **43 passed, 0 failed** (`4900.9 ms`) | BBS98 subgroup validation, AES-256-GCM auth failure on tampering, zero-bypass auth/role enforcement, Kubo HTTP RPC adapter (`Test 11e`), restart resilience (`Test 11c`) |
-| `npm run test:evm` | `test/evm_integration.test.js` (Real Hardhat JSON-RPC node on `:18545`) | **1 passed, 0 failed** (`4544.3 ms` test / `8844.0 ms` total) | End-to-end `MedBlockRegistry.sol` deploy, `registerRecord`, `grantDoctorConsent`, non-reverting `tamperProtectedUpdate`, `dispatchEmergencySOS`, `quarantineRecord` |
+| `npm test` | `test/comprehensive_suite.test.js` + `test/e2e_server_pipeline.test.js` | **44 passed, 0 failed** (`7328.8 ms`) | BBS98 subgroup validation, AES-256-GCM auth failure on tampering, zero-bypass auth/role enforcement, Kubo HTTP RPC adapter (`Test 11e`), restart resilience (`Test 11c`), SVG logo + salted `scrypt` credentials + 5-attempt lockout + `logout` (`Test 11f`) |
+| `npm run test:evm` | `test/evm_integration.test.js` (Real Hardhat JSON-RPC node on `:18545`) | **1 passed, 0 failed** (`9998.2 ms` test / `14724.7 ms` total) | End-to-end `MedBlockRegistry.sol` deploy, `registerRecord`, `grantDoctorConsent`, non-reverting `tamperProtectedUpdate`, `dispatchEmergencySOS`, `quarantineRecord` |
 | `npx hardhat test test/medblock.test.js` | `test/medblock.test.js` (In-process EVM Solidity test suite) | **10 passing** (`2s`) | Asserts raw `rk` never exposed on-chain, `tamperProtectedUpdate` preserves record state, and `emitTamperAlert` = **`30,652 gas <= 42,500 gas`** (`11,848 gas` margin) |
 | `npm run test:crypto` | `python test/test_cross_crypto.py` | **PASSED** (`100% VERIFIED`) | Python encrypt -> Node.js re-encrypt & decrypt (`True`); Node.js encrypt -> Python re-encrypt & decrypt (`True`); tampered AES tag aborted |
 | `node scripts/verify_direct.js` | `scripts/verify_direct.js` | **PASSED** | Objective 1 CIDv0 (`Qme...` / `QmW...`), Objective 2 bit-for-bit PRE match + unauthorized reject, Objective 4 tampered state preservation, Objective 5 simulated Tor daemon, Objective 3 SOS (`1 ms` / `0.389 ms`), Objective 6 artifact check |
@@ -51,7 +51,8 @@ Executed across **two independent browser tabs** (Tab A = Patient Alice, Tab B =
   - **RTP Telemetry (`RTCPeerConnection.getStats()`)**:
     - Tab A (`#patient-media-status`, `<video id="patient-remote-video">` visible): **`Media: RTP V:5110tx/5124rx f · A:9417tx/9417rx p · RX 1959.4KB (TX 2011.2KB)`** (confirming **5,124 decoded video frames** and **9,417 received audio packets**).
     - Tab B (`#doctor-media-status`, `<video id="doctor-remote-video">` visible): `Media: RTP TX 1979.3KB/5181f · RX 2030.9KB/5160f` (Tab B served from pre-existing cached tab HTML; **5,160 received video frames**).
-  - **Important Qualification**: Because the headless Chromium environment lacks physical camera/microphone hardware, remote video streams displayed synthetic solid black frames rather than real camera video.
+  - **Security Gate, Custom SVG Logo & Lock Verification (`http://localhost:4000/`, Light Mode)**: Confirmed upfront **Security & Credential Access** gate rendered `/assets/medblock-logo.svg` (`200 OK`) with `0` console errors and `0` pre-login `401` calls; verified `401` wrong-password rejection, valid `alice@medblock.local` scrypt sign-in, `Create Account` doctor registration (`Dr. Maya Test`), and clicking **Lock** (`POST /api/auth/logout`) immediately cleared `#patient-records-tbody` (`Vault locked — sign in to view encrypted records.`) and restored the locked login modal.
+- **Important Qualification**: Because the headless Chromium environment lacks physical camera/microphone hardware, remote video streams displayed synthetic solid black frames rather than real camera video.
 
 ---
 

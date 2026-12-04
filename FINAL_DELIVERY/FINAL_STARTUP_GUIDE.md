@@ -83,7 +83,7 @@ All scripts defined in [package.json](../package.json):
 
 | Command | Scope |
 | :--- | :--- |
-| `npm test` | Runs 43 automated Node.js unit, crypto, security, Kubo adapter, and HTTP E2E tests (`test/comprehensive_suite.test.js`, `test/e2e_server_pipeline.test.js`) |
+| `npm test` | Runs 44 automated Node.js unit, crypto, security, credential/lockout, Kubo adapter, and HTTP E2E tests (`test/comprehensive_suite.test.js`, `test/e2e_server_pipeline.test.js`) |
 | `npm run test:evm` | Launches a fresh Hardhat JSON-RPC node on `18545`, deploys `MedBlockRegistry.sol`, and verifies on-chain transactions (`test/evm_integration.test.js`) |
 | `npx hardhat test` | Runs 10 Solidity smart contract unit and gas bound tests (`test/medblock.test.js`) |
 | `npm run test:crypto` | Executes Python <-> Node.js cross-language BBS98 + AES-256-GCM interoperability suite (`test/test_cross_crypto.py`) |

@@ -27,12 +27,12 @@ Designed for academic project evaluation and faculty/examiner live walkthroughs 
 - **Expected Outcome**: Light-Mode interface loads cleanly with four navigation tabs: `Patient Vault`, `Doctor Tele-Triage`, `Tamper Forensics`, and `Synthetic ICU Benchmark`.
 - **Technical Concept**: Confirms live JSON-RPC connection to Hardhat EVM (`31337`), deployed `MedBlockRegistry.sol`, live Kubo `0.29.0` HTTP RPC, and Server-Sent Events (`/api/events`).
 
-### Step 2 — User Authentication & BBS98 Key Management (1.5 min)
+### Step 2 — Security Portal Sign-In, Lock & BBS98 Key Management (1.5 min)
 - **Action**:
-  - In **Tab A**, confirm wallet badge shows `0x7099...79c8 (Patient)` (or click **Refresh Alice (Patient)** if prompted). Optionally click **Rotate BBS98 Keypair**.
-  - In **Tab B**, switch to **Doctor Tele-Triage** and click **Refresh Dr. Bob (Doctor)** so Tab B authenticates as `0x3c44...93bc (Doctor)`.
-- **Expected Outcome**: `SESSION AUTHENTICATED` alert appears; `Patient BBS98 PK: 0x... (Subgroup Verified)` updates on Alice's panel.
-- **Technical Concept**: Demonstrates role-isolated session tokens (`/api/auth/demo-session` restricted to local/container bridge simulation testbed; production mode uses EIP-191 `/api/auth/nonce` + `/api/auth/login`) and BBS98 prime-order subgroup validation ($pk^q \equiv 1 \pmod p$).
+  - In **Tab A**, sign in on the upfront **Security & Credential Access** gate using `alice@medblock.local` / `MedBlock#Alice2026` (or create a fresh user via **Create Account** / EIP-191 wallet / testbed button). Optionally click **Rotate BBS98 Keypair** or test clicking **Lock** (`#logout-session-btn`) to verify vault DOM reset and re-sign in.
+  - In **Tab B**, sign in as Doctor Bob (`bob@medblock.local` / `MedBlock#Bob2026`) so Tab B authenticates cleanly as `0x3c44...93bc (Doctor)`.
+- **Expected Outcome**: `CREDENTIAL AUTHENTICATION VERIFIED` banner appears; top bar shows `0x7099...79c8 (Patient)` and **Lock**; `Patient BBS98 PK: 0x... (Subgroup Verified)` updates cleanly on Alice's panel.
+- **Technical Concept**: Demonstrates salted `scrypt` credential verification (`timingSafeEqual`), 5-attempt brute-force lockout (`429`), per-tab isolated bearer tokens, instant token revocation on **Lock** (`POST /api/auth/logout`), EIP-191 signature login, and BBS98 prime-order subgroup validation ($pk^q \equiv 1 \pmod p$).
 
 ### Step 3 — Client-Side Encryption & Record Upload to Kubo IPFS + EVM (2 min)
 - **Action**: In **Tab A (`Patient Vault`)**, click **Upload & Encrypt Medical File**. Enter Record ID `EHR-VIVA-LIVE-01`, Type `DICOM_CARDIAC_CT_SCAN`, and confidential note `PATIENT_CARDIAC_BASELINE_138BPM`, then submit.
